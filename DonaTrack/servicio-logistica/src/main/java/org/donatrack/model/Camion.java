@@ -3,9 +3,26 @@ package org.donatrack.model;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 import java.time.LocalDateTime;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 @Document(collection = "camiones")
 public class Camion {
+    /**
+     * Patentes de cualquier país: de 4 a 10 letras y números, con al menos una letra y un número
+     * (ABC123, AB123CD, ABC1D23, ABCD123, 1234ABC, ...). Espacios, guiones y puntos se descartan.
+     */
+    private static final Pattern PATRON_PATENTE = Pattern.compile("^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{4,10}$");
+
+    public static String normalizarPatente(String patente) {
+        String normalizada = patente == null ? "" : patente.toUpperCase(Locale.ROOT).replaceAll("[\\s.-]", "");
+        if (!PATRON_PATENTE.matcher(normalizada).matches()) {
+            throw new IllegalArgumentException("Patente inválida: " + patente
+                    + ". Usá de 4 a 10 letras y números, con al menos una letra y un número.");
+        }
+        return normalizada;
+    }
+
     @Id
     private String patente;
 

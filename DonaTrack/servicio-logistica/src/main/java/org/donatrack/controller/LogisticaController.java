@@ -82,8 +82,9 @@ public class LogisticaController {
     }
  
     @DeleteMapping("/camiones/{patente}")
-    public ResponseEntity<String> darDeBajaCamion(@PathVariable String patente) {
-        logisticaService.darDeBajaCamion(patente);
+    public ResponseEntity<String> darDeBajaCamion(@PathVariable String patente,
+                                                  @RequestParam(required = false) String motivo) {
+        logisticaService.darDeBajaCamion(patente, motivo);
         return ResponseEntity.ok("Camión " + patente + " dado de baja correctamente.");
     }
 

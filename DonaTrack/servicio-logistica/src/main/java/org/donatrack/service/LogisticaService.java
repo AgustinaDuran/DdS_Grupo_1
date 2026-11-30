@@ -61,7 +61,8 @@ public class LogisticaService {
 
     public String planificarRutasDelDia() {
         List<Entrega> entregasPendientes = entregaRepository.findByEstado(EstadoEntrega.PENDIENTE);
-        List<Camion> camionesDisponibles = camionRepository.findByRutaActivaIsNull();
+        // Los camiones dados de baja quedan sin ruta: sin filtrar por activo, se volverían a planificar.
+        List<Camion> camionesDisponibles = camionRepository.findByRutaActivaIsNullAndActivoTrue();
 
         if (entregasPendientes.isEmpty()) {
             return "No hay entregas pendientes para planificar.";
@@ -212,10 +213,11 @@ public class LogisticaService {
     }
  
     public Camion crearCamion(CamionDTO dto) {
-        if (camionRepository.existsById(dto.getPatente())) {
-            throw new IllegalStateException("Ya existe un camión con patente: " + dto.getPatente());
+        String patente = Camion.normalizarPatente(dto.getPatente());
+        if (camionRepository.existsById(patente)) {
+            throw new IllegalStateException("Ya existe un camión con patente: " + patente);
         }
-        Camion camion = new Camion(dto.getPatente(), dto.getCapacidadVolumen(), dto.getAltura(), dto.getCapacidadCarga());
+        Camion camion = new Camion(patente, dto.getCapacidadVolumen(), dto.getAltura(), dto.getCapacidadCarga());
         return camionRepository.save(camion);
     }
  
@@ -230,13 +232,33 @@ public class LogisticaService {
         return guardado;
     }
  
-    public void darDeBajaCamion(String patente) {
+    /**
+     * Un camión se puede dar de baja aunque esté en trayecto (choque, avería, etc.):
+     * - las entregas EN_TRASLADO pasan a NO_RECIBIDA con el motivo, así Donaciones avisa a la entidad,
+     *   al donante y a los administradores, y se replanifican como cualquier entrega no recibida;
+     * - las entregas que todavía no salieron (PENDIENTE) pierden su orden de visita y quedan para el
+     *   próximo lote;
+     * - las ya terminadas no se tocan: quedan como historial.
+     */
+    public void darDeBajaCamion(String patente, String motivo) {
         Camion camion = camionRepository.findById(patente).orElseThrow(() -> new RuntimeException("Camión no encontrado: " + patente));
- 
-        if (camion.getRutaActiva() != null) {
-            throw new IllegalStateException("No se puede dar de baja el camión " + patente + " porque tiene una ruta activa.");
+
+        RutaReparto ruta = camion.getRutaActiva();
+        if (ruta != null) {
+            String detalle = "Camión " + patente + " dado de baja en trayecto"
+                    + (motivo != null && !motivo.isBlank() ? ": " + motivo.trim() : "");
+            for (Entrega entrega : ruta.getEntregas()) {
+                if (entrega.getEstado() == EstadoEntrega.EN_TRASLADO) {
+                    entrega.CambiarEstado(EstadoEntrega.NO_RECIBIDA, null, detalle);
+                    entregaRepository.save(entrega);
+                } else if (entrega.getEstado() == EstadoEntrega.PENDIENTE) {
+                    entrega.setOrdenVisita(null);
+                    entregaRepository.save(entrega);
+                }
+            }
+            camion.setRutaActiva(null);
         }
- 
+
         camion.setActivo(false);
         camionRepository.save(camion);
     }
