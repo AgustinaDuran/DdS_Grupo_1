@@ -19,6 +19,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                        .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/incentivos/rankings/*/destacados").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/incentivos/rankings").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/incentivos/donantes/*/donaciones").permitAll()

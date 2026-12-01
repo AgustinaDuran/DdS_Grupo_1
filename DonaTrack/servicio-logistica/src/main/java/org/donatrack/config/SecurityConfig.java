@@ -19,6 +19,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                        .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/logistica/entregas", "/api/logistica/rutas").permitAll()
                         .requestMatchers(HttpMethod.PUT, "/api/logistica/camiones/*/ubicacion").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/logistica/entregas/**", "/api/logistica/rutas-activas").permitAll()

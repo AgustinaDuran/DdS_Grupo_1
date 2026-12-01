@@ -94,6 +94,12 @@ services:
     image: frantilve/logistica-propio:latest
     platform: linux/amd64
     container_name: api-logistica
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8083/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
     restart: unless-stopped
     ports:
       - "8083:8083"
@@ -118,6 +124,12 @@ services:
     image: frantilve/logistica-externo-mock:latest
     platform: linux/amd64
     container_name: api-logistica-mock
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8088/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
     restart: unless-stopped
     ports:
       - "8088:8088"

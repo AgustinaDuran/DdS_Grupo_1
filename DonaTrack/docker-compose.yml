@@ -2,6 +2,7 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management
     container_name: donatrack-rabbitmq
+    restart: unless-stopped
     ports:
       - "5672:5672"
       - "15672:15672"
@@ -18,6 +19,7 @@ services:
   db:
     image: mysql:8.0
     container_name: donatrack-db
+    restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: root
       # MYSQL_DATABASE: donatrack
@@ -40,6 +42,7 @@ services:
     build:
       context: ./servicio-autenticacion
     container_name: donatrack-keycloak
+    restart: unless-stopped
     command: ["start-dev", "--import-realm"]
     ports:
       - "8084:8080"
@@ -62,6 +65,7 @@ services:
   mongo:
     image: mongo:7
     container_name: donatrack-mongo
+    restart: unless-stopped
     ports:
       - "27017:27017"
     volumes:
@@ -79,6 +83,13 @@ services:
       context: .
       dockerfile: ./servicio-donaciones/Dockerfile
     container_name: api-donaciones
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
     ports:
       - "8080:8080"
     environment:
@@ -106,13 +117,13 @@ services:
       rabbitmq:
         condition: service_healthy
       servicio-notificaciones:
-        condition: service_started
+        condition: service_healthy
       servicio-incentivos:
-        condition: service_started
+        condition: service_healthy
       servicio-logistica:
-        condition: service_started
+        condition: service_healthy
       servicio-logistica-mock:
-        condition: service_started
+        condition: service_healthy
 
   # Servicio de Notificaciones
   servicio-notificaciones:
@@ -120,6 +131,13 @@ services:
       context: .
       dockerfile: ./servicio-notificaciones/Dockerfile
     container_name: api-notificaciones
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8081/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
     ports:
       - "8081:8081"
     environment:
@@ -148,6 +166,13 @@ services:
       context: .
       dockerfile: ./servicio-incentivos/Dockerfile
     container_name: api-incentivos
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8082/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
     ports:
       - "8082:8082"
     environment:
@@ -172,6 +197,13 @@ services:
       context: .
       dockerfile: ./servicio-logistica/Dockerfile
     container_name: api-logistica
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8083/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
     ports:
       - "8083:8083"
     environment:
@@ -188,6 +220,13 @@ services:
       context: .
       dockerfile: ./servicio-logistica-mock/Dockerfile
     container_name: api-logistica-mock
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8088/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
     ports:
       - "8088:8088"
 
