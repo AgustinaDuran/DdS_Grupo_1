@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.donatrack.integracion.dto.DepositoRequest;
 import org.donatrack.integracion.dto.EntregaRequest;
 import org.donatrack.integracion.dto.EntregaResponse;
@@ -18,13 +20,14 @@ class BrokerLogisticaTest {
 
     private final DepositoRequest request =
             new DepositoRequest(List.of(new EntregaRequest("1", "Calle Falsa 123")));
+    private final MeterRegistry registry = new SimpleMeterRegistry();
 
     @Test
     void registraEnElPrimerProveedorSiResponde() {
         ProveedorFalso propia = new ProveedorFalso("propia", false);
         ProveedorFalso alternativa = new ProveedorFalso("alternativa", false);
 
-        new BrokerLogistica(List.of(propia, alternativa)).registrarEntregas(request);
+        new BrokerLogistica(List.of(propia, alternativa), registry).registrarEntregas(request);
 
         assertThat(propia.registrados).containsExactly(request);
         assertThat(alternativa.registrados).isEmpty();
@@ -35,15 +38,43 @@ class BrokerLogisticaTest {
         ProveedorFalso propia = new ProveedorFalso("propia", true);
         ProveedorFalso alternativa = new ProveedorFalso("alternativa", false);
 
-        new BrokerLogistica(List.of(propia, alternativa)).registrarEntregas(request);
+        new BrokerLogistica(List.of(propia, alternativa), registry).registrarEntregas(request);
 
         assertThat(alternativa.registrados).containsExactly(request);
     }
 
     @Test
+    void elFailoverQuedaRegistradoEnLasMetricas() {
+        BrokerLogistica broker = new BrokerLogistica(List.of(
+                new ProveedorFalso("propia", true), new ProveedorFalso("alternativa", false)), registry);
+
+        broker.registrarEntregas(request);
+
+        assertThat(registros("propia", "error")).isEqualTo(1);
+        assertThat(registros("alternativa", "ok")).isEqualTo(1);
+        assertThat(registry.find("donatrack.logistica.sin_proveedor").counter()).isNull();
+    }
+
+    @Test
+    void siFallanTodosSeCuentaComoSinProveedor() {
+        BrokerLogistica broker = new BrokerLogistica(List.of(
+                new ProveedorFalso("propia", true), new ProveedorFalso("alternativa", true)), registry);
+
+        broker.registrarEntregas(request);
+
+        assertThat(registry.get("donatrack.logistica.sin_proveedor").counter().count()).isEqualTo(1);
+    }
+
+    private double registros(String proveedor, String resultado) {
+        return registry.get("donatrack.logistica.registros")
+                .tag("proveedor", proveedor).tag("resultado", resultado)
+                .counter().count();
+    }
+
+    @Test
     void siFallanTodosLosProveedoresNoLanzaExcepcion() {
         BrokerLogistica broker = new BrokerLogistica(List.of(
-                new ProveedorFalso("propia", true), new ProveedorFalso("alternativa", true)));
+                new ProveedorFalso("propia", true), new ProveedorFalso("alternativa", true)), registry);
 
         broker.registrarEntregas(request);
     }
@@ -55,7 +86,7 @@ class BrokerLogisticaTest {
         ProveedorFalso alternativa = new ProveedorFalso("alternativa", false);
         alternativa.entregas.add(entrega("2"));
 
-        List<EntregaResponse> entregas = new BrokerLogistica(List.of(propia, alternativa)).listarEntregas();
+        List<EntregaResponse> entregas = new BrokerLogistica(List.of(propia, alternativa), registry).listarEntregas();
 
         assertThat(entregas).extracting(EntregaResponse::getDonacionId).containsExactly("1", "2");
     }
@@ -66,7 +97,7 @@ class BrokerLogisticaTest {
         ProveedorFalso alternativa = new ProveedorFalso("alternativa", false);
         alternativa.entregas.add(entrega("2"));
 
-        List<EntregaResponse> entregas = new BrokerLogistica(List.of(propia, alternativa)).listarEntregas();
+        List<EntregaResponse> entregas = new BrokerLogistica(List.of(propia, alternativa), registry).listarEntregas();
 
         assertThat(entregas).extracting(EntregaResponse::getDonacionId).containsExactly("2");
     }

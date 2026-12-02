@@ -13,6 +13,8 @@
 # Sólo se publican los puertos 80/443 (Caddy). Bases, RabbitMQ y servicios quedan en la red interna;
 # Caddy enruta por path a cada servicio y saca el certificado HTTPS solo.
 # Memoria estimada: ~2.5 GB en total -> servidor de 4 GB (o 2 GB + swap).
+#
+# Monitoreo (Prometheus + Grafana, opcional, ~+400 MB): ver docker-compose.observabilidad.prod.yml.
 
 services:
   # --- Reverse proxy con HTTPS automático (Let's Encrypt) ---

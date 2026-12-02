@@ -1,5 +1,7 @@
 package org.donatrack.dominio.algoritmo;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.donatrack.dominio.donacion.Donacion;
 import org.donatrack.dominio.donacion.TipoEstado;
 import org.donatrack.dominio.entidadBeneficiaria.EntidadBeneficiaria;
@@ -27,16 +29,19 @@ public class CoordinadorAsignacion {
     private final EntidadesBeneficiariasRepository entidadesRepository;
     private final DonacionesRepository donacionesRepository;
     private final ResultadoAsignacionRepository resultadosRepository;
+    private final MeterRegistry meterRegistry;
 
     // Spring inyecta en "algoritmos" todos los beans que implementan AlgoritmoAsignacion.
     public CoordinadorAsignacion(List<AlgoritmoAsignacion> algoritmos,
                                  EntidadesBeneficiariasRepository entidadesRepository,
                                  DonacionesRepository donacionesRepository,
-                                 ResultadoAsignacionRepository resultadosRepository) {
+                                 ResultadoAsignacionRepository resultadosRepository,
+                                 MeterRegistry meterRegistry) {
         this.algoritmos = algoritmos;
         this.entidadesRepository = entidadesRepository;
         this.donacionesRepository = donacionesRepository;
         this.resultadosRepository = resultadosRepository;
+        this.meterRegistry = meterRegistry;
     }
 
     // Calcula y guarda el ranking de cada donación en depósito.
@@ -44,6 +49,16 @@ public class CoordinadorAsignacion {
     // relaciones lazy (necesidades, donaciones recibidas) aunque el job corra fuera de un request.
     @Transactional
     public List<ResultadoAsignacion> generarRecomendaciones() {
+        // Duración de la corrida completa (la del job nocturno o la que se dispara a mano).
+        Timer.Sample inicio = Timer.start(meterRegistry);
+        try {
+            return calcularYGuardarRecomendaciones();
+        } finally {
+            inicio.stop(meterRegistry.timer("donatrack.asignacion.duracion"));
+        }
+    }
+
+    private List<ResultadoAsignacion> calcularYGuardarRecomendaciones() {
         borrarResultadosObsoletos();
 
         List<EntidadBeneficiaria> entidades = entidadesRepository.findAll();
@@ -73,7 +88,9 @@ public class CoordinadorAsignacion {
                                                      ResultadoAsignacion existente) {
         Map<String, List<EntidadBeneficiaria>> rankings = new LinkedHashMap<>();
         for (AlgoritmoAsignacion algoritmo : algoritmos) {
-            rankings.put(algoritmo.nombre(), algoritmo.generarRanking(donacion, entidades));
+            // Tiempo de cada algoritmo por donación: permite comparar su costo en el dashboard.
+            Timer timer = meterRegistry.timer("donatrack.asignacion.algoritmo.duracion", "algoritmo", algoritmo.nombre());
+            rankings.put(algoritmo.nombre(), timer.record(() -> algoritmo.generarRanking(donacion, entidades)));
         }
 
         List<EntidadBeneficiaria> coincidencias = interseccion(new ArrayList<>(rankings.values()));

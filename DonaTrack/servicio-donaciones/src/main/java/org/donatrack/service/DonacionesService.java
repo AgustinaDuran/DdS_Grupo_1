@@ -1,5 +1,6 @@
 package org.donatrack.service;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.stereotype.Service;
 import org.donatrack.controller.dto.Donaciones.ActualizarDonacionDTO;
 import org.donatrack.controller.dto.Donaciones.CrearDonacionDTO;
@@ -39,6 +40,7 @@ public class DonacionesService {
     private final IncentivosClient incentivosClient;
     private final BrokerLogistica brokerLogistica;
     private final DestinatarioResolver destinatarioResolver;
+    private final MeterRegistry meterRegistry;
 
     public DonacionesService(DonacionesRepository donacionesRepository,
                              DonacionesCompletasRepository donacionesCompletasRepository,
@@ -46,7 +48,8 @@ public class DonacionesService {
                              EntidadesBeneficiariasService entidadesBeneficiariasService, BienesService bienesService,
                              NotificacionesClient notificacionesClient, IncentivosClient incentivosClient,
                              BrokerLogistica brokerLogistica, DestinatarioResolver destinatarioResolver,
-                             ResultadoAsignacionRepository resultadosRepository) {
+                             ResultadoAsignacionRepository resultadosRepository,
+                             MeterRegistry meterRegistry) {
         this.donacionesRepository = donacionesRepository;
         this.donacionesCompletasRepository = donacionesCompletasRepository;
         this.donantesService = donantesService;
@@ -57,6 +60,7 @@ public class DonacionesService {
         this.brokerLogistica = brokerLogistica;
         this.destinatarioResolver = destinatarioResolver;
         this.resultadosRepository = resultadosRepository;
+        this.meterRegistry = meterRegistry;
     }
 
     public List<Donacion> obtenerDonaciones(FiltrosDonacionDTO filtrosDonacionDTO) {
@@ -90,6 +94,7 @@ public class DonacionesService {
 
         List<Donacion> donacionesSegmentadas = donacionCompleta.segmentarDonacion();
         donacionesRepository.saveAll(donacionesSegmentadas);
+        donacionesSegmentadas.forEach(this::contarDonacionRegistrada);
 
         donacionesSegmentadas.forEach(d -> donante.agregarDonacionHistorica(d)); // de nuevo, puede que labure con ID's
                                                                                  // despues
@@ -172,6 +177,8 @@ public class DonacionesService {
 
         }
 
+        // Sólo llega acá si la transición fue válida (las inválidas lanzan excepción antes).
+        meterRegistry.counter("donatrack.donaciones.transiciones", "estado", nuevoEstado.name()).increment();
 
         return donacion;
     }
@@ -201,6 +208,15 @@ public class DonacionesService {
                 null,
                 donacion.getFechaIngreso() != null ? donacion.getFechaIngreso().toLocalDate() : null,
                 destinatarioResolver.paraDonante(donacion.getDonante(), "").getContactos());
+    }
+
+    // Tag "categoria": las categorías las carga un administrador y son pocas, así que la cantidad
+    // de series en Prometheus queda acotada. Nunca usar como tag ids, donantes ni descripciones.
+    private void contarDonacionRegistrada(Donacion donacion) {
+        String categoria = donacion.getSubcategoria() != null && donacion.getSubcategoria().getCategoria() != null
+                ? donacion.getSubcategoria().getCategoria().getNombre()
+                : "sin_categoria";
+        meterRegistry.counter("donatrack.donaciones.registradas", "categoria", categoria).increment();
     }
 
     private String descripcionDonacion(Donacion donacion) {

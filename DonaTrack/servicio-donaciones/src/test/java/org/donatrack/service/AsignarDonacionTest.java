@@ -1,5 +1,6 @@
 package org.donatrack.service;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -69,7 +70,7 @@ class AsignarDonacionTest {
         service = new DonacionesService(donacionesRepository, donacionesCompletasRepository,
                 mock(DonantesService.class), new EntidadesBeneficiariasService(entidadesRepository),
                 mock(BienesService.class), mock(NotificacionesClient.class), mock(IncentivosClient.class),
-                brokerLogistica, mock(DestinatarioResolver.class), resultadosRepository);
+                brokerLogistica, mock(DestinatarioResolver.class), resultadosRepository, new SimpleMeterRegistry());
 
         Categoria categoria = new Categoria("Mobiliario");
         Subcategoria subcategoria = new Subcategoria("Sillas", categoria);

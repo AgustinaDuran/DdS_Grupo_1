@@ -43,6 +43,10 @@ public interface DonacionesRepository extends JpaRepository<Donacion, Long> {
     // Donaciones asignadas a una entidad, paginadas.
     Page<Donacion> findByEntidadAEntregarId(Long entidadId, Pageable pageable);
 
+    // Cantidad de donaciones en cada estado (fila = [TipoEstado, Long]). La usa MetricasDonaciones.
+    @Query("select d.estadoDonacion.estado, count(d) from Donacion d group by d.estadoDonacion.estado")
+    List<Object[]> contarPorEstado();
+
     // Igual que la anterior, pero solo en los estados indicados.
     Page<Donacion> findByEntidadAEntregarIdAndEstadoDonacionEstadoIn(Long entidadId,
                                                                      Collection<TipoEstado> estados,

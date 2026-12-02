@@ -4,6 +4,11 @@
 {$DOMAIN} {
 	encode gzip
 
+	# Actuator (métricas, health) es sólo para la red interna: Prometheus lo lee directo de cada
+	# contenedor. Sin esto, el "handle" final mandaría /actuator/prometheus a Donaciones y quedaría público.
+	handle /actuator* {
+		respond 404
+	}
 	handle /api/notificaciones* {
 		reverse_proxy servicio-notificaciones:8081
 	}
@@ -20,4 +25,11 @@
 	handle {
 		reverse_proxy servicio-donaciones:8080
 	}
+}
+
+# Grafana (sólo si se levanta también docker-compose.observabilidad.yml; si no, este dominio responde 502).
+# Ej: https://grafana.68-211-177-89.sslip.io. Prometheus no se publica: Grafana lo consulta por la red interna.
+grafana.{$DOMAIN} {
+	encode gzip
+	reverse_proxy grafana:3000
 }
