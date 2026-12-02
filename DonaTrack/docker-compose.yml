@@ -93,6 +93,10 @@ services:
     ports:
       - "8080:8080"
     environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
       SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/donaciones?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
@@ -141,6 +145,10 @@ services:
     ports:
       - "8081:8081"
     environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
       SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/notificaciones?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: notificaciones
       SPRING_DATASOURCE_PASSWORD: notificaciones
@@ -176,6 +184,10 @@ services:
     ports:
       - "8082:8082"
     environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
       SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/incentivos?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: incentivos
       SPRING_DATASOURCE_PASSWORD: incentivos
@@ -207,6 +219,10 @@ services:
     ports:
       - "8083:8083"
     environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
       SPRING_DATA_MONGODB_URI: mongodb://mongo:27017/logistica
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8084}/realms/donatrack
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: ${KEYCLOAK_INTERNAL_URL:-http://keycloak:8080}/realms/donatrack/protocol/openid-connect/certs

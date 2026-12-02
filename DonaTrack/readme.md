@@ -21,3 +21,7 @@ mvn -f servicio-incentivos/pom.xml test
 mvn -f servicio-notificaciones/pom.xml test
 mvn -f servicio-logistica/pom.xml test
 ```
+
+## Rate limiting (Entrega 7)
+
+Los servicios HTTP limitan las solicitudes entrantes: 200 cada 5 minutos por usuario, o por IP si no hay token. Devuelven 429 con `Retry-After`. La estrategia, la configuración y cómo probarlo están en [rate-limit/README.md](rate-limit/README.md).

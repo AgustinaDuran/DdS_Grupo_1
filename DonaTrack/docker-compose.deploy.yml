@@ -104,6 +104,12 @@ services:
     ports:
       - "8083:8083"
     environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
+      # Acá el 8083 se publica sin proxy: no se confía en X-Forwarded-For porque cualquiera podría falsificarlo
+      # para esquivar el límite. Se usa la IP real de la conexión.
+      RATE_LIMIT_CONFIAR_XFF: "false"
       SPRING_DATA_MONGODB_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo-logistica:27017/logistica?authSource=admin&maxPoolSize=5
       # Límite de memoria de la JVM para que entre junto con MongoDB en el droplet de 512 MB.
       JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=128m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1

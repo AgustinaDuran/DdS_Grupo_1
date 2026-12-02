@@ -101,6 +101,10 @@ services:
       retries: 5
     restart: unless-stopped
     environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
       SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/donaciones?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: donaciones
       SPRING_DATASOURCE_PASSWORD: donaciones
@@ -142,6 +146,10 @@ services:
       retries: 5
     restart: unless-stopped
     environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
       SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/notificaciones?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: notificaciones
       SPRING_DATASOURCE_PASSWORD: notificaciones
@@ -173,6 +181,10 @@ services:
       retries: 5
     restart: unless-stopped
     environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
       SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/incentivos?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: incentivos
       SPRING_DATASOURCE_PASSWORD: incentivos
@@ -202,6 +214,10 @@ services:
       retries: 5
     restart: unless-stopped
     environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
       SPRING_DATA_MONGODB_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/logistica?authSource=admin&maxPoolSize=5
       LOGISTICA_CALLBACK_URL: ${PUBLIC_URL}/api/logistica/rutas
       JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=128m -Xss512k -XX:+UseSerialGC
