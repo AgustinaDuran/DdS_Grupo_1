@@ -1,5 +1,7 @@
 package org.donatrack.service;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.donatrack.controller.dto.*;
 import org.donatrack.controller.exception.*;
 import org.donatrack.integracion.NotificacionesClient;
@@ -21,18 +23,22 @@ public class AnaliticaService {
     private final RankingRepository rankingRepository;
     private final AutomatizacionService automatizacionService;
     private final NotificacionesClient notificacionesClient;
+    private final MeterRegistry meterRegistry;
 
+    // Sin notificaciones ni métricas reales (registro en memoria): lo usan los tests.
     public AnaliticaService(DonanteRepository donanteRepository, RankingRepository rankingRepository, AutomatizacionService automatizacionService) {
-        this(donanteRepository, rankingRepository, automatizacionService, null);
+        this(donanteRepository, rankingRepository, automatizacionService, null, new SimpleMeterRegistry());
     }
 
     @Autowired
     public AnaliticaService(DonanteRepository donanteRepository, RankingRepository rankingRepository,
-                            AutomatizacionService automatizacionService, NotificacionesClient notificacionesClient) {
+                            AutomatizacionService automatizacionService, NotificacionesClient notificacionesClient,
+                            MeterRegistry meterRegistry) {
         this.donanteRepository = donanteRepository;
         this.rankingRepository = rankingRepository;
         this.automatizacionService = automatizacionService;
         this.notificacionesClient = notificacionesClient;
+        this.meterRegistry = meterRegistry;
     }
 
     @Transactional
@@ -49,6 +55,9 @@ public class AnaliticaService {
         donanteRepository.save(donante);
 
         for (Mision mision : resultado.GetMisionesCumplidas()) {
+            // Tag = clase de la misión (MisionRacha, MisionHabilDonador, ...): conjunto fijo y chico.
+            meterRegistry.counter("donatrack.misiones.completadas",
+                    "tipo_mision", mision.getClass().getSimpleName()).increment();
             automatizacionService.NotificarInsigniaGanada(
                 donante.GetNombreUsuario(), mision.GetDescripcion(), mision.GetInsigniaOtorgada());
             notificarDonante(donacionDto,
@@ -56,6 +65,8 @@ public class AnaliticaService {
         }
 
         if (resultado.GetNuevaCategoria() != null) {
+            meterRegistry.counter("donatrack.categorias.ascensos",
+                    "categoria", resultado.GetNuevaCategoria()).increment();
             automatizacionService.NotificarSubidaDeCategoria(donante.GetNombreUsuario(), resultado.GetNuevaCategoria());
             notificarDonante(donacionDto,
                     "¡Felicitaciones! Subiste a la categoría " + resultado.GetNuevaCategoria() + ".");

@@ -1,0 +1,13 @@
+# Provider: le indica a Grafana de qué carpeta cargar los JSON de dashboards al arrancar.
+apiVersion: 1
+
+providers:
+  - name: donatrack
+    orgId: 1
+    folder: DonaTrack              
+    type: file
+    disableDeletion: true          
+    allowUiUpdates: false          
+    updateIntervalSeconds: 30      
+    options:
+      path: /etc/grafana/dashboards

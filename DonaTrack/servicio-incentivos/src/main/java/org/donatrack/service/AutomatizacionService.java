@@ -1,5 +1,6 @@
 package org.donatrack.service;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.donatrack.model.Insignia;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,12 +33,18 @@ public class AutomatizacionService {
     @Value("${make.webhook.url}")
     private String makeWebhookUrl;
 
+    private final MeterRegistry meterRegistry;
+
+    public AutomatizacionService(MeterRegistry meterRegistry) {
+        this.meterRegistry = meterRegistry;
+    }
+
     public void NotificarInsigniaGanada(String nombre, String descripcionMision, Insignia insignia) {
-        enviarAMake(ArmarDatosInsignia(nombre, descripcionMision, insignia), "el hito");
+        enviarAMake(ArmarDatosInsignia(nombre, descripcionMision, insignia), "el hito", "insignia");
     }
 
     public void NotificarSubidaDeCategoria(String nombre, String nuevaCategoria) {
-        enviarAMake(ArmarDatosAscenso(nombre, nuevaCategoria), "el ascenso");
+        enviarAMake(ArmarDatosAscenso(nombre, nuevaCategoria), "el ascenso", "ascenso");
     }
 
     // Campos que recibe el escenario de make. 'clave' (ej. habil_donador_bronce) es la clave del
@@ -74,11 +81,15 @@ public class AutomatizacionService {
         return datos;
     }
 
-    private void enviarAMake(Map<String, Object> datos, String queEs) {
+    // Métrica donatrack.difusion.make{tipo, resultado}: como el error sólo se loguea, sin esta
+    // métrica una caída del webhook de make pasaría inadvertida.
+    private void enviarAMake(Map<String, Object> datos, String queEs, String tipo) {
         try {
             restTemplate.postForObject(makeWebhookUrl, datos, String.class);
+            meterRegistry.counter("donatrack.difusion.make", "tipo", tipo, "resultado", "ok").increment();
         } catch (Exception e) {
             log.warn("No se pudo publicar {} en make: {}", queEs, e.getMessage());
+            meterRegistry.counter("donatrack.difusion.make", "tipo", tipo, "resultado", "error").increment();
         }
     }
 }

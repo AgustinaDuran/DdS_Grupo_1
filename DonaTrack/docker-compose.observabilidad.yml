@@ -1,0 +1,59 @@
+#   docker compose -f docker-compose.yml -f docker-compose.observabilidad.yml up -d --build
+
+# Prometheus: http://localhost:9090 (ver /targets)   Grafana: http://localhost:3001
+
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: donatrack-prometheus
+    restart: unless-stopped
+    # Al definir "command" se reemplazan los argumentos por defecto de la imagen, por eso se repiten
+    # --config.file y --storage.tsdb.path. La retención acota el disco que usa la base de series de tiempo.
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./observabilidad/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      # Sólo para desarrollo local: en producción no se publica, Grafana lo consulta por la red interna.
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  grafana:
+    image: grafana/grafana:12.0.0
+    container_name: donatrack-grafana
+    restart: unless-stopped
+    ports:
+      # El 3000 del host lo usa el front: Grafana se publica en el 3001.
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Definir GRAFANA_ADMIN_PASSWORD en .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      # Datasources y proveedores de dashboards (paso 6): Grafana arranca configurado, sin clicks manuales.
+      - ./observabilidad/grafana/provisioning:/etc/grafana/provisioning:ro
+      # JSON de los dashboards. Fuera de /var/lib/grafana para no mezclarlos con el volumen de datos.
+      - ./observabilidad/grafana/dashboards:/etc/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+
+volumes:
+  prometheus-data:
+  grafana-data:

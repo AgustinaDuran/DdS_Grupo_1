@@ -1,0 +1,28 @@
+# Ajustes de producción para docker-compose.observabilidad.yml. Se superpone a los otros dos:
+#
+#   docker compose -f docker-compose.prod.yml -f docker-compose.observabilidad.yml \
+#                  -f docker-compose.observabilidad.prod.yml up -d --no-build
+#
+# En el servidor hacen falta, además de lo que pide docker-compose.prod.yml: los dos archivos de
+# observabilidad, la carpeta observabilidad/ completa y GRAFANA_ADMIN_* en el .env.
+#
+# Qué cambia respecto de local:
+# - No se publica ningún puerto (ni 9090 ni 3001). Grafana se accede por Caddy, con HTTPS, en
+#   https://grafana.<DOMAIN> (ver Caddyfile). Prometheus queda sólo en la red interna.
+# - Límite de memoria para que el monitoreo no le quite RAM a los servicios (~+400 MB en total).
+#
+# "!reset" (Docker Compose >= 2.24) borra la lista de puertos heredada; sin él, compose la sumaría.
+
+services:
+  prometheus:
+    ports: !reset []
+    mem_limit: 320m
+
+  grafana:
+    ports: !reset []
+    mem_limit: 256m
+    environment:
+      # URL pública detrás de Caddy: la usa Grafana para armar links y redirecciones del login.
+      GF_SERVER_ROOT_URL: https://grafana.${DOMAIN:?Definir DOMAIN en .env}/
+      # Caddy termina el HTTPS: la cookie de sesión sólo debe viajar por HTTPS.
+      GF_SECURITY_COOKIE_SECURE: "true"

@@ -1,5 +1,6 @@
 package org.donatrack.service;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
@@ -71,7 +72,7 @@ class AsignacionesServiceTest {
         // Empatan en la suma, así que desempata el id: B primero.
         coordinador = new CoordinadorAsignacion(
                 List.of(algoritmoFijo("ALGO_1", a, b, c), algoritmoFijo("ALGO_2", c, b)),
-                entidadesRepository, donacionesRepository, resultadosRepository);
+                entidadesRepository, donacionesRepository, resultadosRepository, new SimpleMeterRegistry());
         service = new AsignacionesService(coordinador, donacionesRepository, resultadosRepository, entidadesRepository);
     }
 
@@ -162,7 +163,7 @@ class AsignacionesServiceTest {
     void sinCoincidenciasGuardaUnaListaPorAlgoritmo() {
         CoordinadorAsignacion sinCoincidencias = new CoordinadorAsignacion(
                 List.of(algoritmoFijo("ALGO_1", a), algoritmoFijo("ALGO_2", c)),
-                entidadesRepository, donacionesRepository, resultadosRepository);
+                entidadesRepository, donacionesRepository, resultadosRepository, new SimpleMeterRegistry());
         Donacion donacion = donacion();
         sinCoincidencias.generarRecomendaciones();
         reiniciarContexto();
