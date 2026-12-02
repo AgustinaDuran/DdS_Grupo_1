@@ -6,6 +6,7 @@ import org.donatrack.dominio.usuario.DatosUsuario;
 import org.donatrack.dominio.usuario.organizacion.Organizacion;
 import org.donatrack.repository.UsuariosRepository;
 import org.donatrack.dominio.usuario.persona.Persona;
+import org.donatrack.dominio.usuario.persona.TipoDocumento;
 import org.springframework.stereotype.Service;
 import org.donatrack.dominio.usuario.RolUsuario;
 
@@ -32,9 +33,11 @@ public class UsuariosService {
                 Contacto contactoPredeterminado = new Contacto(
                     crearUsuarioDTO.getContactoDTOPredeterminado().getMedio(),
                     crearUsuarioDTO.getContactoDTOPredeterminado().getValor());
+                TipoDocumento tipoDocumento = tipoDocumentoDe(crearUsuarioDTO);
                 nuevoUsuario = new Persona(
                     crearUsuarioDTO.getNombre(), crearUsuarioDTO.getApellido(),
-                    crearUsuarioDTO.getEdad(), crearUsuarioDTO.getDni(),
+                    crearUsuarioDTO.getEdad(), tipoDocumento,
+                    tipoDocumento.normalizar(crearUsuarioDTO.getNumeroDocumento()),
                     crearUsuarioDTO.getGenero(), crearUsuarioDTO.getDireccion(),
                     contactoPredeterminado
                 );
@@ -90,7 +93,8 @@ public class UsuariosService {
                 persona.setNombre(crearUsuarioDTO.getNombre());
                 persona.setApellido(crearUsuarioDTO.getApellido());
                 persona.setEdad(crearUsuarioDTO.getEdad());
-                persona.setDni(crearUsuarioDTO.getDni());
+                TipoDocumento tipoDocumento = tipoDocumentoDe(crearUsuarioDTO);
+                persona.setDocumento(tipoDocumento, tipoDocumento.normalizar(crearUsuarioDTO.getNumeroDocumento()));
                 persona.setGenero(crearUsuarioDTO.getGenero());
                 persona.setDireccion(crearUsuarioDTO.getDireccion());
 
@@ -111,6 +115,11 @@ public class UsuariosService {
         }
 
         return usuariosRepository.save(usuarioExistente);
+    }
+
+    /** Sin tipo informado se asume DNI (así se registraban los donantes antes del pasaporte). */
+    private static TipoDocumento tipoDocumentoDe(CrearUsuarioDTO crearUsuarioDTO) {
+        return crearUsuarioDTO.getTipoDocumento() == null ? TipoDocumento.DNI : crearUsuarioDTO.getTipoDocumento();
     }
 
 }

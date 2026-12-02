@@ -18,6 +18,11 @@ realm `donatrack` al iniciar e incluye:
 3. El front vincula la cuenta con Donaciones (`/api/entidades-beneficiarias/por-identidad/{sub}` o
    `/api/donantes/por-identidad/{sub}`). Un donante importado por CSV que entra con Google se vincula por
    su email, solo si Keycloak lo informa como verificado.
+   Si el GET de donante devuelve 404 (primer ingreso con Google y no estaba cargado), el front muestra
+   "completar perfil" y llama a `POST /api/donantes/por-identidad` con el mismo body que el alta de donante
+   (`tipo`, nombre/apellido o razón social/CUIT, rubro...). Ese endpoint crea el donante vinculado al `sub`
+   del token, con el email verificado del token (el del body se ignora) y sin crear otra cuenta en
+   Keycloak. Responde 201 con el donante, 400 si el email no está verificado y 409 si ya existe.
 4. Cada llamada a las APIs lleva `Authorization: Bearer <access token>`. Los servicios validan la firma
    contra el JWKS de Keycloak y autorizan por rol. El front renueva el token con el refresh token antes
    de que venza (dura 5 minutos).

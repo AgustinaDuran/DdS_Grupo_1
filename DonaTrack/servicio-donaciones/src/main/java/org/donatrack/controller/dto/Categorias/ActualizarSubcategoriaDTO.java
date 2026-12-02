@@ -3,8 +3,8 @@ package org.donatrack.controller.dto.Categorias;
 public class ActualizarSubcategoriaDTO {
     private String nombre;
     private Long categoriaId;
-    private boolean perecedero;
-    private boolean requiereEstadoUso;
+    private Boolean perecedero;
+    private Boolean requiereEstadoUso;
 
     public ActualizarSubcategoriaDTO() {
     }

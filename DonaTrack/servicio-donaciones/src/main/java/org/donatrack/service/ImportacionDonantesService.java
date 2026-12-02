@@ -17,6 +17,7 @@ import org.donatrack.dominio.usuario.DatosUsuario;
 import org.donatrack.dominio.usuario.RolUsuario;
 import org.donatrack.dominio.usuario.organizacion.Organizacion;
 import org.donatrack.dominio.usuario.persona.Persona;
+import org.donatrack.dominio.usuario.persona.TipoDocumento;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -150,7 +151,8 @@ public class ImportacionDonantesService {
             String[] nombreApellido = separarNombreApellido(fila.getNombreRazonSocial());
             dto.setNombre(nombreApellido[0]);
             dto.setApellido(nombreApellido[1]);
-            dto.setDni(fila.getDocumento());
+            dto.setTipoDocumento(TipoDocumento.desde(fila.getTipoDoc()));
+            dto.setNumeroDocumento(fila.getDocumento());
         } else {
             dto.setTipoUsuario(RolUsuario.ORGANIZACION);
             dto.setRazonSocial(fila.getNombreRazonSocial());
@@ -170,7 +172,8 @@ public class ImportacionDonantesService {
             String[] nombreApellido = separarNombreApellido(fila.getNombreRazonSocial());
             persona.setNombre(nombreApellido[0]);
             persona.setApellido(nombreApellido[1]);
-            persona.setDni(fila.getDocumento());
+            TipoDocumento tipoDocumento = TipoDocumento.desde(fila.getTipoDoc());
+            persona.setDocumento(tipoDocumento, tipoDocumento.normalizar(fila.getDocumento()));
         } else if (datos instanceof Organizacion organizacion) {
             organizacion.setRazonSocial(fila.getNombreRazonSocial());
             organizacion.setCuit(fila.getDocumento());

@@ -67,6 +67,20 @@ public class DonantesController {
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
+    /**
+     * "Completar perfil": crea el donante de la cuenta que inició sesión (por ejemplo, alguien que entró
+     * con Google por primera vez y el GET de arriba le dio 404). El "sub" y el email se toman del token,
+     * no del body, para que nadie pueda registrarse con la identidad de otra persona.
+     */
+    @PostMapping("/por-identidad")
+    public ResponseEntity<DonanteDTO> registrarPorIdentidad(@RequestBody CrearDonanteDTO datos,
+                                                            JwtAuthenticationToken autenticacion) {
+        Donante donante = donantesService.registrarDonanteConIdentidad(datos,
+                autenticacion.getToken().getSubject(),
+                IdentidadAutenticada.emailVerificado(autenticacion));
+        return ResponseEntity.status(HttpStatus.CREATED).body(new DonanteDTO(donante));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<DonanteDTO> obtenerDonantePorId(@PathVariable Long id) {
         Donante donante = donantesService.obtenerDonantePorId(id).orElse(null);

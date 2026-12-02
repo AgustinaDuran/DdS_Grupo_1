@@ -13,4 +13,8 @@ public interface CategoriasRepository extends JpaRepository<Categoria, Long> {
     default List<Categoria> findAllCategorias() { return findAll(); }
     default void saveCategoria(Categoria categoria) { save(categoria); }
     default void deleteCategoria(Long id) { deleteById(id); }
+
+    boolean existsByNombreIgnoreCase(String nombre);
+
+    boolean existsByNombreIgnoreCaseAndIdNot(String nombre, Long id);
 }

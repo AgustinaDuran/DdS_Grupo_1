@@ -2,7 +2,10 @@ package org.donatrack.controller;
 
 import org.donatrack.controller.dto.ErrorDTO;
 import org.donatrack.dominio.algoritmo.EntidadFueraDelRankingException;
+import org.donatrack.service.excepciones.CategoriaEnUsoException;
+import org.donatrack.service.excepciones.CategoriaNoEncontradaException;
 import org.donatrack.service.excepciones.DonacionNoEncontradaException;
+import org.donatrack.service.excepciones.DonanteYaRegistradoException;
 import org.donatrack.service.excepciones.RankingNoCalculadoException;
 import org.donatrack.service.excepciones.TransicionEstadoInvalidaException;
 import org.slf4j.Logger;
@@ -36,7 +39,17 @@ public class ManejadorGlobalDeErrores extends ResponseEntityExceptionHandler {
         return responder(HttpStatus.NOT_FOUND, "DONACION_NO_ENCONTRADA", e.getMessage());
     }
 
+    @ExceptionHandler(CategoriaNoEncontradaException.class)
+    public ResponseEntity<Object> categoriaNoEncontrada(CategoriaNoEncontradaException e) {
+        return responder(HttpStatus.NOT_FOUND, "CATEGORIA_NO_ENCONTRADA", e.getMessage());
+    }
+
     // ---- 409 ----
+
+    @ExceptionHandler(CategoriaEnUsoException.class)
+    public ResponseEntity<Object> categoriaEnUso(CategoriaEnUsoException e) {
+        return responder(HttpStatus.CONFLICT, "CATEGORIA_EN_USO", e.getMessage());
+    }
 
     @ExceptionHandler(TransicionEstadoInvalidaException.class)
     public ResponseEntity<Object> transicionInvalida(TransicionEstadoInvalidaException e) {
@@ -48,6 +61,11 @@ public class ManejadorGlobalDeErrores extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
     public ResponseEntity<Object> conflictoDeConcurrencia(ObjectOptimisticLockingFailureException e) {
         return responder(HttpStatus.CONFLICT, "CONFLICTO_CONCURRENCIA", "Otra persona ya actualizó esta donación.");
+    }
+
+    @ExceptionHandler(DonanteYaRegistradoException.class)
+    public ResponseEntity<Object> donanteYaRegistrado(DonanteYaRegistradoException e) {
+        return responder(HttpStatus.CONFLICT, "DONANTE_YA_REGISTRADO", e.getMessage());
     }
 
     @ExceptionHandler(RankingNoCalculadoException.class)

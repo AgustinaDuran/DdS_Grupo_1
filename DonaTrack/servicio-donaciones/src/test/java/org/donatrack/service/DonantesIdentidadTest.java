@@ -1,6 +1,7 @@
 package org.donatrack.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -12,6 +13,13 @@ import java.util.List;
 import java.util.Optional;
 
 import org.donatrack.config.IdentidadAutenticada;
+import org.donatrack.controller.dto.Donantes.ContactoDTO;
+import org.donatrack.controller.dto.Donantes.CrearDonanteDTO;
+import org.donatrack.controller.dto.Donantes.TipoDonante;
+import org.donatrack.controller.dto.Usuarios.CrearUsuarioDTO;
+import org.donatrack.dominio.usuario.RolUsuario;
+import org.donatrack.service.excepciones.DonanteYaRegistradoException;
+import org.mockito.ArgumentCaptor;
 import org.donatrack.dominio.contacto.Contacto;
 import org.donatrack.dominio.donante.Donante;
 import org.donatrack.dominio.donante.DonanteJuridico;
@@ -30,13 +38,17 @@ class DonantesIdentidadTest {
 
     private DonantesRepository repositorio;
     private DonantesService servicio;
+    private UsuariosService usuarios;
+    private KeycloakUserClient keycloak;
 
     @BeforeEach
     void preparar() {
         repositorio = mock(DonantesRepository.class);
         when(repositorio.save(any(Donante.class))).thenAnswer(invocacion -> invocacion.getArgument(0));
-        servicio = new DonantesService(repositorio, mock(UsuariosService.class), null,
-                mock(KeycloakUserClient.class), mock(NotificacionesClient.class),
+        usuarios = mock(UsuariosService.class);
+        keycloak = mock(KeycloakUserClient.class);
+        servicio = new DonantesService(repositorio, usuarios, null,
+                keycloak, mock(NotificacionesClient.class),
                 mock(DestinatarioResolver.class), "http://localhost:3000");
     }
 
@@ -85,6 +97,62 @@ class DonantesIdentidadTest {
 
         assertThat(servicio.obtenerPorIdentidad("sub-intruso", "ana@mail.com")).isEmpty();
         assertThat(deOtraCuenta.getKeycloakUserId()).isEqualTo("sub-original");
+    }
+
+    private static CrearDonanteDTO altaJuridica(String emailDelBody) {
+        CrearDonanteDTO dto = new CrearDonanteDTO();
+        dto.setTipo(TipoDonante.JURIDICA);
+        dto.setRazonSocial("Arcos Plateados");
+        dto.setCuit("30-123");
+        dto.setRubro("Gastronomía");
+        dto.setContactoDTOPredeterminado(new ContactoDTO("MAIL", emailDelBody));
+        return dto;
+    }
+
+    @Test
+    void altaConIdentidadVinculaElSubSinCrearOtraCuentaEnKeycloak() {
+        when(repositorio.findByKeycloakUserId("sub-google")).thenReturn(Optional.empty());
+        when(repositorio.findAll()).thenReturn(List.of());
+        ArgumentCaptor<CrearUsuarioDTO> usuario = ArgumentCaptor.forClass(CrearUsuarioDTO.class);
+        when(usuarios.registrarUsuario(usuario.capture())).thenReturn(new Organizacion("Arcos Plateados", "30-123"));
+
+        Donante donante = servicio.registrarDonanteConIdentidad(altaJuridica("otro@mail.com"),
+                "sub-google", "Ana@Mail.com");
+
+        assertThat(donante.getKeycloakUserId()).isEqualTo("sub-google");
+        // El email sale del token, no del body.
+        assertThat(usuario.getValue().getContactoDTOPredeterminado().getValor()).isEqualTo("ana@mail.com");
+        assertThat(usuario.getValue().getRolUsuario()).isEqualTo(RolUsuario.ORGANIZACION);
+        verify(keycloak, never()).crearDonante(any(), any(), any(), any());
+    }
+
+    @Test
+    void altaConIdentidadRechazaUnaCuentaQueYaEsDonante() {
+        Donante vinculado = donanteConEmail("ana@mail.com");
+        vinculado.setKeycloakUserId("sub-google");
+        when(repositorio.findByKeycloakUserId("sub-google")).thenReturn(Optional.of(vinculado));
+
+        assertThatThrownBy(() -> servicio.registrarDonanteConIdentidad(altaJuridica(null), "sub-google", "ana@mail.com"))
+                .isInstanceOf(DonanteYaRegistradoException.class);
+        verify(repositorio, never()).save(any());
+    }
+
+    @Test
+    void altaConIdentidadRechazaUnEmailDeOtraCuenta() {
+        Donante deOtraCuenta = donanteConEmail("ana@mail.com");
+        deOtraCuenta.setKeycloakUserId("sub-original");
+        when(repositorio.findByKeycloakUserId("sub-google")).thenReturn(Optional.empty());
+        when(repositorio.findAll()).thenReturn(List.of(deOtraCuenta));
+
+        assertThatThrownBy(() -> servicio.registrarDonanteConIdentidad(altaJuridica(null), "sub-google", "ana@mail.com"))
+                .isInstanceOf(DonanteYaRegistradoException.class);
+    }
+
+    @Test
+    void altaConIdentidadExigeEmailVerificado() {
+        assertThatThrownBy(() -> servicio.registrarDonanteConIdentidad(altaJuridica(null), "sub-x", null))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(repositorio, never()).save(any());
     }
 
     @Test
