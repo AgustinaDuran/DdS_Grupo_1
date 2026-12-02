@@ -136,6 +136,18 @@ services:
     environment:
       JAVA_TOOL_OPTIONS: -Xmx64m -XX:MaxMetaspaceSize=96m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1
 
+  autoheal:
+    image: willfarrell/autoheal:latest
+    container_name: logistica-autoheal
+    restart: unless-stopped
+    mem_limit: 32m
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: all
+      AUTOHEAL_INTERVAL: 10
+      AUTOHEAL_START_PERIOD: 120
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
 volumes:
   logistica-mongo-data:
   keycloak-data:
