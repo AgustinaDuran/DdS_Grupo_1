@@ -11,6 +11,7 @@
 
     <modules>
         <module>mensajeria</module>
+        <module>rate-limit</module>
         <module>servicio-donaciones</module>
         <module>servicio-incentivos</module>
         <module>servicio-notificaciones</module>

@@ -3,6 +3,7 @@ FROM maven:3.9-eclipse-temurin-23 AS build
 WORKDIR /app
 COPY pom.xml .
 COPY mensajeria ./mensajeria
+COPY rate-limit ./rate-limit
 COPY servicio-donaciones/pom.xml ./servicio-donaciones/pom.xml
 COPY servicio-notificaciones/pom.xml ./servicio-notificaciones/pom.xml
 COPY servicio-logistica/pom.xml ./servicio-logistica/pom.xml
