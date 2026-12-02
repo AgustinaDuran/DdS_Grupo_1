@@ -12,6 +12,7 @@ import org.donatrack.dominio.usuario.organizacion.Organizacion;
 import org.donatrack.dominio.usuario.DatosUsuario;
 import org.donatrack.dominio.donante.TipoPersonaJuridica;
 import org.donatrack.dominio.usuario.persona.Persona;
+import org.donatrack.dominio.usuario.persona.TipoDocumento;
 import java.util.List;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -24,7 +25,8 @@ public class DonanteDTO {
     private String nombre;
     private String apellido;
     private Integer edad;
-    private String dni;
+    private TipoDocumento tipoDocumento;
+    private String numeroDocumento;
     private String genero;
     private String direccion;
 
@@ -46,7 +48,8 @@ public class DonanteDTO {
                 this.nombre = persona.getNombre();
                 this.apellido = persona.getApellido();
                 this.edad = persona.getEdad();
-                this.dni = persona.getDni();
+                this.tipoDocumento = persona.getTipoDocumento();
+                this.numeroDocumento = persona.getNumeroDocumento();
                 this.genero = persona.getGenero();
                 this.direccion = persona.getDireccion();
             }
@@ -91,8 +94,12 @@ public class DonanteDTO {
         return edad;
     }
 
-    public String getDni() {
-        return dni;
+    public TipoDocumento getTipoDocumento() {
+        return tipoDocumento;
+    }
+
+    public String getNumeroDocumento() {
+        return numeroDocumento;
     }
 
     public String getGenero() {

@@ -1,5 +1,7 @@
 package org.donatrack.controller.dto.Donantes;
 
+import org.donatrack.dominio.usuario.persona.TipoDocumento;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import java.util.List;
 
 import org.donatrack.dominio.donante.TipoPersonaJuridica;
@@ -9,7 +11,8 @@ public class ActualizarDonanteDTO {
     private String nombre;
     private String apellido;
     private Integer edad;
-    private String dni;
+    private TipoDocumento tipoDocumento;
+    private String numeroDocumento;
     private String genero;
     private String direccion;
     private ContactoDTO contactoPredeterminado;
@@ -47,12 +50,19 @@ public class ActualizarDonanteDTO {
         this.edad = edad;
     }
 
-    public String getDni() {
-        return dni;
+    public TipoDocumento getTipoDocumento() {
+        return tipoDocumento;
     }
-
-    public void setDni(String dni) {
-        this.dni = dni;
+    public void setTipoDocumento(TipoDocumento tipoDocumento) {
+        this.tipoDocumento = tipoDocumento;
+    }
+    public String getNumeroDocumento() {
+        return numeroDocumento;
+    }
+    // Se sigue aceptando "dni" (nombre anterior del campo) para no romper clientes existentes.
+    @JsonAlias("dni")
+    public void setNumeroDocumento(String numeroDocumento) {
+        this.numeroDocumento = numeroDocumento;
     }
 
     public String getGenero() {

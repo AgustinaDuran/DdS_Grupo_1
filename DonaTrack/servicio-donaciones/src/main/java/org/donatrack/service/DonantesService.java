@@ -11,6 +11,8 @@ import org.donatrack.controller.dto.Donantes.CrearDonanteDTO;
 import org.donatrack.controller.dto.Donantes.ActualizarDonanteDTO;
 import org.donatrack.controller.dto.Donantes.ImportacionCsvResultadoDTO;
 import org.donatrack.controller.dto.Donantes.ContactoDTO;
+import org.donatrack.controller.dto.Donantes.TipoDonante;
+import org.donatrack.dominio.usuario.RolUsuario;
 import org.donatrack.dominio.contacto.Contacto;
 import org.donatrack.dominio.donante.Donante;
 import org.donatrack.dominio.donante.DonanteJuridico;
@@ -18,7 +20,9 @@ import org.donatrack.dominio.donante.DonantePersona;
 import org.donatrack.dominio.usuario.DatosUsuario;
 import org.donatrack.dominio.usuario.organizacion.Organizacion;
 import org.donatrack.dominio.usuario.persona.Persona;
+import org.donatrack.dominio.usuario.persona.TipoDocumento;
 import org.donatrack.repository.DonantesRepository;
+import org.donatrack.service.excepciones.DonanteYaRegistradoException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.donatrack.controller.dto.Usuarios.CrearUsuarioDTO;
@@ -100,21 +104,7 @@ public class DonantesService {
                     nuevoDonante.getApellido(), contrasenaTemporal);
         }
         try {
-            DatosUsuario datosUsuario;
-            Long id = nuevoDonante.getUsuarioId();
-            if (id != null) {
-                datosUsuario = usuariosService.obtenerUsuarioPorId(id);
-                if (datosUsuario == null) throw new IllegalArgumentException("El usuario con ID " + id + " no existe.");
-            } else {
-                datosUsuario = registrarNuevoUsuarioParaDonante(nuevoDonante);
-            }
-            Donante donante = switch (nuevoDonante.getTipo()) {
-                case JURIDICA -> new DonanteJuridico(datosUsuario, nuevoDonante.getTipoPersonaJuridica(), nuevoDonante.getRubro());
-                case HUMANA -> new DonantePersona(datosUsuario);
-            };
-            // Sin este vínculo el donante no se puede identificar cuando inicia sesión.
-            donante.setKeycloakUserId(keycloakUserId);
-            Donante guardado = donantesRepository.save(donante);
+            Donante guardado = crearYGuardar(nuevoDonante, keycloakUserId);
             if (usuarioNuevo) {
                 notificacionesClient.enviar(destinatarioResolver.paraDonante(guardado,
                         mensajeDeBienvenida(contrasenaGenerada)));
@@ -124,6 +114,60 @@ public class DonantesService {
             if (usuarioNuevo) keycloakUserClient.eliminarCuenta(keycloakUserId);
             throw exception;
         }
+    }
+
+    /**
+     * Alta de quien inició sesión con una cuenta que ya existe en Keycloak (por ejemplo, entrando con
+     * Google por primera vez) y todavía no es donante. A diferencia de {@link #registrarDonante}, no crea
+     * otra cuenta en Keycloak ni genera contraseña: el donante queda vinculado al "sub" del token.
+     * El email también sale del token (verificado por Keycloak), no de lo que mande el cliente.
+     */
+    @Transactional
+    public Donante registrarDonanteConIdentidad(CrearDonanteDTO nuevoDonante, String keycloakUserId,
+                                                String emailVerificado) {
+        if (emailVerificado == null || emailVerificado.isBlank()) {
+            throw new IllegalArgumentException("La cuenta no tiene un email verificado.");
+        }
+        if (nuevoDonante.getTipo() == null) {
+            throw new IllegalArgumentException("Falta el tipo de donante (HUMANA o JURIDICA).");
+        }
+        // Si ya está vinculado (o se puede vincular por email a un donante importado) no se duplica.
+        if (obtenerPorIdentidad(keycloakUserId, emailVerificado).isPresent()) {
+            throw new DonanteYaRegistradoException("Esta cuenta ya tiene un donante registrado.");
+        }
+        if (buscarPorEmail(emailVerificado).isPresent()) {
+            throw new DonanteYaRegistradoException("Ya existe un donante con ese correo vinculado a otra cuenta.");
+        }
+        nuevoDonante.setUsuarioId(null);
+        nuevoDonante.setContrasenaTemporal(null);
+        nuevoDonante.setTipoUsuario(nuevoDonante.getTipo() == TipoDonante.HUMANA
+                ? RolUsuario.PERSONA
+                : RolUsuario.ORGANIZACION);
+        nuevoDonante.setContactoDTOPredeterminado(new ContactoDTO("MAIL", emailVerificado.trim().toLowerCase()));
+
+        Donante guardado = crearYGuardar(nuevoDonante, keycloakUserId);
+        notificacionesClient.enviar(destinatarioResolver.paraDonante(guardado,
+                "Bienvenido a DonaTrack. Tu perfil de donante ya está listo: ingresá en " + frontendUrl
+                        + "/login con tu cuenta de Google."));
+        return guardado;
+    }
+
+    private Donante crearYGuardar(CrearDonanteDTO nuevoDonante, String keycloakUserId) {
+        DatosUsuario datosUsuario;
+        Long id = nuevoDonante.getUsuarioId();
+        if (id != null) {
+            datosUsuario = usuariosService.obtenerUsuarioPorId(id);
+            if (datosUsuario == null) throw new IllegalArgumentException("El usuario con ID " + id + " no existe.");
+        } else {
+            datosUsuario = registrarNuevoUsuarioParaDonante(nuevoDonante);
+        }
+        Donante donante = switch (nuevoDonante.getTipo()) {
+            case JURIDICA -> new DonanteJuridico(datosUsuario, nuevoDonante.getTipoPersonaJuridica(), nuevoDonante.getRubro());
+            case HUMANA -> new DonantePersona(datosUsuario);
+        };
+        // Sin este vínculo el donante no se puede identificar cuando inicia sesión.
+        donante.setKeycloakUserId(keycloakUserId);
+        return donantesRepository.save(donante);
     }
 
     /**
@@ -179,8 +223,16 @@ public class DonantesService {
             if (datosActualizacion.getEdad() != null) {
                 persona.setEdad(datosActualizacion.getEdad());
             }
-            if (datosActualizacion.getDni() != null) {
-                persona.setDni(datosActualizacion.getDni());
+            if (datosActualizacion.getNumeroDocumento() != null || datosActualizacion.getTipoDocumento() != null) {
+                // Si solo cambia uno de los dos datos, el otro se conserva.
+                TipoDocumento tipo = datosActualizacion.getTipoDocumento() != null
+                        ? datosActualizacion.getTipoDocumento()
+                        : persona.getTipoDocumento();
+                String numero = datosActualizacion.getNumeroDocumento() != null
+                        ? datosActualizacion.getNumeroDocumento()
+                        : persona.getNumeroDocumento();
+                TipoDocumento tipoEfectivo = tipo == null ? TipoDocumento.DNI : tipo;
+                persona.setDocumento(tipoEfectivo, tipoEfectivo.normalizar(numero));
             }
             if (datosActualizacion.getGenero() != null) {
                 persona.setGenero(datosActualizacion.getGenero());
@@ -195,7 +247,8 @@ public class DonantesService {
             if (datosActualizacion.getNombre() != null
                     || datosActualizacion.getApellido() != null
                     || datosActualizacion.getEdad() != null
-                    || datosActualizacion.getDni() != null
+                    || datosActualizacion.getTipoDocumento() != null
+                    || datosActualizacion.getNumeroDocumento() != null
                     || datosActualizacion.getGenero() != null
                     || datosActualizacion.getDireccion() != null
                     || datosActualizacion.getContactoPredeterminado() != null) {
@@ -319,7 +372,7 @@ public class DonantesService {
         if (datos instanceof Persona persona) {
             campos.add(persona.getNombre());
             campos.add(persona.getApellido());
-            campos.add(persona.getDni());
+            campos.add(persona.getNumeroDocumento());
             campos.add(((persona.getNombre() == null ? "" : persona.getNombre()) + " "
                     + (persona.getApellido() == null ? "" : persona.getApellido())).trim());
         } else if (datos instanceof Organizacion organizacion) {

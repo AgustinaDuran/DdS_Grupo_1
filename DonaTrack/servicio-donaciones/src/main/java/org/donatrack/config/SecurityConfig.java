@@ -30,8 +30,13 @@ public class SecurityConfig {
                                 "/api/donaciones/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/donantes/por-identidad/**")
                             .hasAnyRole("DONANTE", "ADMIN")
+                        // Alta del propio donante tras el primer ingreso con Google. Tiene que ir antes de
+                        // "/api/donantes/**" (solo ADMIN): Spring aplica la primera regla que coincide.
+                        .requestMatchers(HttpMethod.POST, "/api/donantes/por-identidad").hasRole("DONANTE")
                         .requestMatchers("/api/necesidades/**").hasAnyRole("ENTIDAD", "ADMIN")
-                        .requestMatchers("/api/donantes/**", "/api/bienes/**", "/api/donaciones/**")
+                        // Leer categorías es público (regla GET de arriba); el ABM es solo de administración.
+                        .requestMatchers("/api/donantes/**", "/api/bienes/**", "/api/donaciones/**",
+                                "/api/categorias/**", "/api/subcategorias/**")
                             .hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2

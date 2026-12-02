@@ -1,5 +1,7 @@
 package org.donatrack.controller.dto.Usuarios;
 
+import org.donatrack.dominio.usuario.persona.TipoDocumento;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import org.donatrack.controller.dto.Donantes.ContactoDTO;
 import org.donatrack.controller.dto.Donantes.CrearDonanteDTO;
 import org.donatrack.dominio.contacto.Contacto;
@@ -12,7 +14,8 @@ public class CrearUsuarioDTO {
     private String nombre;
     private String apellido;
     private Integer edad;
-    private String dni;
+    private TipoDocumento tipoDocumento;
+    private String numeroDocumento;
     private String genero;
     private String direccion;
     private ContactoDTO contactoPredeterminado;
@@ -33,7 +36,8 @@ public class CrearUsuarioDTO {
             this.nombre = crearDonanteDTO.getNombre();
             this.apellido = crearDonanteDTO.getApellido();
             this.edad = crearDonanteDTO.getEdad();
-            this.dni = crearDonanteDTO.getDni();
+            this.tipoDocumento = crearDonanteDTO.getTipoDocumento();
+            this.numeroDocumento = crearDonanteDTO.getNumeroDocumento();
             this.genero = crearDonanteDTO.getGenero();
             this.direccion = crearDonanteDTO.getDireccion();
         } else {
@@ -67,11 +71,19 @@ public class CrearUsuarioDTO {
     public void setEdad(Integer edad) {
         this.edad = edad;
     }
-    public String getDni() {
-        return dni;
+    public TipoDocumento getTipoDocumento() {
+        return tipoDocumento;
     }
-    public void setDni(String dni) {
-        this.dni = dni;
+    public void setTipoDocumento(TipoDocumento tipoDocumento) {
+        this.tipoDocumento = tipoDocumento;
+    }
+    public String getNumeroDocumento() {
+        return numeroDocumento;
+    }
+    // Se sigue aceptando "dni" (nombre anterior del campo) para no romper clientes existentes.
+    @JsonAlias("dni")
+    public void setNumeroDocumento(String numeroDocumento) {
+        this.numeroDocumento = numeroDocumento;
     }
     public String getGenero() {
         return genero;

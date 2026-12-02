@@ -16,4 +16,10 @@ public interface SubcategoriaRepository extends JpaRepository<Subcategoria, Long
         """)
     List<Subcategoria> buscarSubcategorias(@Param("categoriaId") Long categoriaId,
                                            @Param("nombre") String nombre);
+
+    boolean existsByCategoriaId(Long categoriaId);
+
+    boolean existsByNombreIgnoreCaseAndCategoriaId(String nombre, Long categoriaId);
+
+    boolean existsByNombreIgnoreCaseAndCategoriaIdAndIdNot(String nombre, Long categoriaId, Long id);
 }
