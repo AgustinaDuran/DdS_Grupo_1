@@ -8,6 +8,9 @@ import org.donatrack.repository.EntregaRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -16,7 +19,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
+import java.util.Locale;
 
 @Service   // MONGO: sin @Transactional (cada save en Mongo es atómico por documento)
 public class LogisticaService {
@@ -25,6 +28,7 @@ public class LogisticaService {
 
     private final EntregaRepository entregaRepository;
     private final CamionRepository camionRepository;
+    private final MongoTemplate mongoTemplate;
     private final WebClient webClient;
 
     @Value("${optimizador.api.url:https://api.optimizador-externo.com/v1/planificar}")
@@ -35,9 +39,11 @@ public class LogisticaService {
 
     private static final int MAX_ENTREGAS_POR_LOTE = 100;
 
-    public LogisticaService(EntregaRepository entregaRepository, CamionRepository camionRepository, WebClient.Builder webClientBuilder) {
+    public LogisticaService(EntregaRepository entregaRepository, CamionRepository camionRepository,
+                            MongoTemplate mongoTemplate, WebClient.Builder webClientBuilder) {
         this.entregaRepository = entregaRepository;
         this.camionRepository = camionRepository;
+        this.mongoTemplate = mongoTemplate;
         this.webClient = webClientBuilder.build();
     }
 
@@ -299,6 +305,27 @@ public class LogisticaService {
             return entregaRepository.findAll();
         }
         return entregaRepository.findByEstado(estado);
+    }
+
+    public List<Entrega> buscarEntregas(EstadoEntrega estado, String donacionId, String patenteCamion) {
+        List<Criteria> filtros = new ArrayList<>();
+        if (estado != null) {
+            filtros.add(Criteria.where("estado").is(estado));
+        }
+        if (donacionId != null && !donacionId.isBlank()) {
+            filtros.add(Criteria.where("donacionId").is(donacionId.trim()));
+        }
+        if (patenteCamion != null && !patenteCamion.isBlank()) {
+            filtros.add(Criteria.where("patenteCamion").is(patenteCamion.trim().toUpperCase(Locale.ROOT)));
+        }
+
+        Query consulta = new Query();
+        if (filtros.size() == 1) {
+            consulta.addCriteria(filtros.get(0));
+        } else if (filtros.size() > 1) {
+            consulta.addCriteria(new Criteria().andOperator(filtros.toArray(new Criteria[0])));
+        }
+        return mongoTemplate.find(consulta, Entrega.class);
     }
 
     public List<RutaReparto> listarRutasActivas() {

@@ -1,0 +1,47 @@
+enum EstadoEntrega {
+    PENDIENTE
+    EN_TRASLADO
+    ENTREGADA
+    NO_RECIBIDA
+}
+
+input FiltroEntregaInput {
+    estado: EstadoEntrega
+    donacionId: ID
+    patenteCamion: String
+}
+
+type Entrega {
+    id: ID!
+    donacionId: ID!
+    direccionDestino: String!
+    estado: EstadoEntrega!
+    ordenVisita: Int
+    fotoComprobanteUrl: String
+    motivoNoRecibida: String
+    patenteCamion: String
+}
+
+type Camion {
+    patente: ID!
+    capacidadVolumen: Float
+    altura: Float
+    capacidadCarga: Float
+    activo: Boolean!
+    latitud: Float
+    longitud: Float
+    rutaActiva: RutaReparto
+}
+
+type RutaReparto {
+    id: ID!
+    patenteCamion: String!
+    entregas: [Entrega!]!
+}
+
+type Query {
+    entregas(filtro: FiltroEntregaInput): [Entrega!]!
+    entrega(id: ID!): Entrega
+    camiones: [Camion!]!
+    rutasActivas: [RutaReparto!]!
+}
