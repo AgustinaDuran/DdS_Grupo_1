@@ -18,6 +18,8 @@ import org.donatrack.dominio.usuario.RolUsuario;
 import org.donatrack.dominio.usuario.organizacion.Organizacion;
 import org.donatrack.dominio.usuario.persona.Persona;
 import org.donatrack.dominio.usuario.persona.TipoDocumento;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -33,6 +35,9 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class ImportacionDonantesService {
 
+    private static final Logger log = LoggerFactory.getLogger(ImportacionDonantesService.class);
+    // Cada cuántas líneas se loguea el avance (el archivo de prueba tiene 20.000 filas).
+    private static final int LINEAS_POR_AVANCE = 1000;
     private static final String MEDIO_EMAIL = "MAIL";
     private static final String MEDIO_TELEFONO = "SMS";
     private static final int COLUMNAS_ESPERADAS = 6;
@@ -47,9 +52,13 @@ public class ImportacionDonantesService {
         ImportacionCsvResultadoDTO resultado = new ImportacionCsvResultadoDTO();
 
         if (archivo == null || archivo.isEmpty()) {
+            log.warn("Importación CSV rechazada: archivo vacío o no provisto");
             resultado.registrarError(0, "El archivo está vacío o no fue provisto.");
             return resultado;
         }
+
+        long inicio = System.currentTimeMillis();
+        log.info("Importación CSV iniciada: archivo={}, bytes={}", archivo.getOriginalFilename(), archivo.getSize());
 
         Map<String, Donante> indice = donantesService.indexarPorEmail();
 
@@ -58,6 +67,7 @@ public class ImportacionDonantesService {
 
             String encabezado = lector.readLine();
             if (encabezado == null) {
+                log.warn("Importación CSV rechazada: sin encabezado ni datos");
                 resultado.registrarError(0, "El archivo no contiene encabezado ni datos.");
                 return resultado;
             }
@@ -71,11 +81,18 @@ public class ImportacionDonantesService {
                     continue;
                 }
                 procesarLinea(linea, separador, numeroLinea, indice, resultado);
+                if (numeroLinea % LINEAS_POR_AVANCE == 0) {
+                    log.info("Importación CSV: procesadas {} líneas", numeroLinea);
+                }
             }
         } catch (IOException e) {
+            log.error("Importación CSV: error de lectura del archivo", e);
             resultado.registrarError(0, "No se pudo leer el archivo: " + e.getMessage());
         }
 
+        log.info("Importación CSV finalizada: creados={}, actualizados={}, errores={}, duracionMs={}",
+                resultado.getCreados(), resultado.getActualizados(), resultado.getErrores().size(),
+                System.currentTimeMillis() - inicio);
         return resultado;
     }
 
@@ -95,6 +112,8 @@ public class ImportacionDonantesService {
                 resultado.registrarCreado();
             }
         } catch (Exception e) {
+            // Sólo número de línea y motivo: la fila tiene datos personales (email, documento, teléfono).
+            log.warn("Importación CSV: línea {} con error: {}", numeroLinea, e.getMessage());
             resultado.registrarError(numeroLinea, e.getMessage());
         }
     }

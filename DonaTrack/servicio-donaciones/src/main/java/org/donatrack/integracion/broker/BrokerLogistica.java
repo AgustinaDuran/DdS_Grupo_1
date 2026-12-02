@@ -34,9 +34,10 @@ public class BrokerLogistica {
 
     public void registrarEntregas(DepositoRequest request) {
         for (ProveedorLogistica p : proveedores) {
+            long inicio = System.currentTimeMillis();
             try {
                 p.registrarEntregas(request);
-                log.info("Se registró en el proveedor {}", p.nombre());
+                log.info("Se registró en el proveedor {} ({} ms)", p.nombre(), System.currentTimeMillis() - inicio);
                 contarRegistro(p.nombre(), "ok");
                 return;
             } catch (Exception e) {

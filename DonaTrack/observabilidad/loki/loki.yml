@@ -1,0 +1,46 @@
+# Loki (Entrega 7): base de logs. Modo monolítico (un solo proceso) con almacenamiento en disco:
+# alcanza para el volumen de DonaTrack y evita depender de un object storage (S3, GCS).
+# Los logs los envía Grafana Alloy (ver observabilidad/alloy/config.alloy); Grafana los consulta con LogQL.
+
+auth_enabled: false            # un solo "tenant": Loki no queda expuesto fuera de la red interna
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  # Retención: 7 días, igual que Prometheus. La borra el compactor.
+  retention_period: 168h
+  allow_structured_metadata: true
+  volume_enabled: true
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+analytics:
+  reporting_enabled: false

@@ -56,6 +56,10 @@ public class ConfiguracionRabbit {
                                   Jackson2JsonMessageConverter converter) {
         RabbitTemplate template = new RabbitTemplate(connectionFactory);
         template.setMessageConverter(converter);
+        // Trazas (Entrega 7): agrega el traceId en los headers del mensaje para que la traza continúe en el
+        // Servicio de Notificaciones. Al ser un bean propio, spring.rabbitmq.template.observation-enabled no
+        // se le aplica: hay que activarlo acá.
+        template.setObservationEnabled(true);
         return template;
     }
 }

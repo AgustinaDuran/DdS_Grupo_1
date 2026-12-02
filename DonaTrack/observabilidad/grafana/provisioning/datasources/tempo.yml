@@ -1,0 +1,20 @@
+# Datasource de trazas (Entrega 7). Desde una traza se puede saltar a los logs de esa misma traza en Loki.
+apiVersion: 1
+
+datasources:
+  - name: Tempo
+    type: tempo
+    uid: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: false
+    jsonData:
+      nodeGraph:
+        enabled: true
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: '-5m'
+        spanEndTimeShift: '5m'
+        customQuery: true
+        # "$$" escapa el "$" al provisionar (ver loki.yml).
+        query: '{service=~"servicio-.+"} |= "$${__trace.traceId}"'

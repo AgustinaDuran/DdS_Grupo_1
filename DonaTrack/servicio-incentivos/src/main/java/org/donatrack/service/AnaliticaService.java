@@ -53,9 +53,18 @@ public class AnaliticaService {
         // acá para que quede persistido y aparezca en el perfil.
         donacionDto.setNombreUsuario(nombreUsuario);
 
+        // Se guarda antes de registrar la actividad para detectar la pérdida de la racha (Entrega 3, punto 6).
+        int rachaAntes = donante.CalcularRachaActual();
         ResultadoActividad resultado = donante.RegistrarActividad(donacionDto.toDominio());
+        int rachaDespues = donante.CalcularRachaActual();
 
         donanteRepository.save(donante);
+
+        log.info("Actividad registrada: usuario={}, categoría={}, racha={} meses, misiones cumplidas={}",
+                nombreUsuario, donante.GetNombreCategoriaActual(), rachaDespues, resultado.GetMisionesCumplidas().size());
+        if (rachaAntes > 0 && rachaDespues < rachaAntes) {
+            log.info("Racha de {} reiniciada ({} -> {} meses)", nombreUsuario, rachaAntes, rachaDespues);
+        }
 
         for (Mision mision : resultado.GetMisionesCumplidas()) {
             // Tag = clase de la misión (MisionRacha, MisionHabilDonador, ...): conjunto fijo y chico.

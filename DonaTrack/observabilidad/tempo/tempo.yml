@@ -1,0 +1,42 @@
+# Tempo (Entrega 7): base de trazas distribuidas. Modo monolítico con almacenamiento local.
+#
+# Los servicios Spring exportan sus spans con OpenTelemetry (micrometer-tracing-bridge-otel +
+# opentelemetry-exporter-otlp, ya en cada pom.xml) al receptor OTLP HTTP del puerto 4318. El endpoint
+# se configura en docker-compose.observabilidad.yml (MANAGEMENT_OTLP_TRACING_ENDPOINT).
+#
+# Las trazas se guardan en /tmp dentro del contenedor (el usuario de la imagen puede escribir ahí sin
+# preparar permisos de un volumen): se pierden si el contenedor se recrea, lo que es aceptable porque
+# sólo se usan para diagnosticar lo reciente. Retención: 48 h.
+
+stream_over_http_enabled: true
+
+server:
+  http_listen_port: 3200
+  log_level: warn
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: "0.0.0.0:4318"
+        grpc:
+          endpoint: "0.0.0.0:4317"
+
+ingester:
+  max_block_duration: 5m
+
+compactor:
+  compaction:
+    block_retention: 48h
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /tmp/tempo/wal
+    local:
+      path: /tmp/tempo/blocks
+
+usage_report:
+  reporting_enabled: false

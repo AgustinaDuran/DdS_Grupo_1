@@ -82,7 +82,6 @@ public class BienesService {
 
     public List<ItemBien> convertirItemsDTOaItemsBien(List<ItemBienDTO> itemsDTO){
         List<ItemBien> ItemBienes = new ArrayList<>();
-        System.out.println("ItemsDTO: " + itemsDTO);
         for (ItemBienDTO itemBien : itemsDTO) {
             if (itemBien.getCantidad() == null || itemBien.getCantidad() <= 0) {
                 throw new IllegalArgumentException("La cantidad de cada bien debe ser mayor a 0.");
@@ -90,7 +89,6 @@ public class BienesService {
             if (itemBien.getSubcategoriaId() == null) {
                 throw new IllegalArgumentException("Cada bien debe tener una subcategoría.");
             }
-            System.out.println("Subcategoria id: " + itemBien.getSubcategoriaId());
 
             Subcategoria subcategoria = this.categoriasService.obtenerSubcategoriaPorId(itemBien.getSubcategoriaId());
             if (subcategoria == null) {

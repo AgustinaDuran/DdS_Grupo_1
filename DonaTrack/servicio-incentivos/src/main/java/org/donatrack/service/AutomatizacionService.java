@@ -84,9 +84,13 @@ public class AutomatizacionService {
     // Métrica donatrack.difusion.make{tipo, resultado}: como el error sólo se loguea, sin esta
     // métrica una caída del webhook de make pasaría inadvertida.
     private void enviarAMake(Map<String, Object> datos, String queEs, String tipo) {
+        long inicio = System.currentTimeMillis();
         try {
             restTemplate.postForObject(makeWebhookUrl, datos, String.class);
             meterRegistry.counter("donatrack.difusion.make", "tipo", tipo, "resultado", "ok").increment();
+            // Sin la URL: el webhook de make funciona como secreto.
+            log.info("Webhook de difusión enviado: tipo={}, usuario={}, ms={}", tipo, datos.get("usuario"),
+                    System.currentTimeMillis() - inicio);
         } catch (Exception e) {
             log.warn("No se pudo publicar {} en make: {}", queEs, e.getMessage());
             meterRegistry.counter("donatrack.difusion.make", "tipo", tipo, "resultado", "error").increment();

@@ -84,15 +84,6 @@ public abstract class Donante {
         return donaciones;
     }
 
-    public void visualizarDonaciones() {
-
-        System.out.println("Donaciones historicas");
-
-        for(Donacion donacion: donacionesHistoricas) {
-            System.out.println("Donacion: " + donacion);
-        }
-    }
-
     public void agregarDonacionHistorica(Donacion donacion){
         this.donacionesHistoricas.add(donacion);
     }

@@ -97,7 +97,8 @@ public class DonacionesService {
 
         List<Donacion> donacionesSegmentadas = donacionCompleta.segmentarDonacion();
         donacionesRepository.saveAll(donacionesSegmentadas);
-        log.info("Donación segmentada: donanteId = {}, bienes={}, resultantes={}", donante.getId(), itemBienes.size(), donacionesSegmentadas.size()); // Para ver que funcione la segmentación
+        log.info("Donación segmentada: donanteId={}, bienes={}, resultantes={}, ids={}", donante.getId(),
+                itemBienes.size(), donacionesSegmentadas.size(), donacionesSegmentadas.stream().map(Donacion::getId).toList());
         donacionesSegmentadas.forEach(this::contarDonacionRegistrada);
 
         donacionesSegmentadas.forEach(d -> donante.agregarDonacionHistorica(d)); // de nuevo, puede que labure con ID's
@@ -114,6 +115,7 @@ public class DonacionesService {
     }
 
     public void eliminarDonacionPorId(Long id) {
+        log.info("Donación {} eliminada", id);
         donacionesRepository.deleteById(id);
     }
     
@@ -127,6 +129,7 @@ public class DonacionesService {
         }
         if (datosActualizacion.getFotoEntrega() != null) {
             donacion.setFotoEntrega(datosActualizacion.getFotoEntrega());
+            log.info("Donación {}: foto de entrega cargada", donacion.getId());
         }
 
         return donacionesRepository.save(donacion);
@@ -134,7 +137,10 @@ public class DonacionesService {
 
     private Donacion cambiarEstadoDonacion(Donacion donacion, ActualizarDonacionDTO datosActualizacion) {
         TipoEstado nuevoEstado = datosActualizacion.getTipoEstado();
+        // Se guarda antes del switch: después, getEstadoDonacion() ya devuelve el estado nuevo.
+        TipoEstado anterior = donacion.getEstadoDonacion() != null ? donacion.getEstadoDonacion().getEstado() : null;
         if (!donacion.esEstadoValido(nuevoEstado)) {
+            log.warn("Donación {}: transición inválida {} -> {}", donacion.getId(), anterior, nuevoEstado);
             throw new TransicionEstadoInvalidaException("Otra persona ya actualizó esta donación.");
         }
 
@@ -154,6 +160,7 @@ public class DonacionesService {
                 .orElseThrow(() -> new RankingNoCalculadoException("Esta donación todavía no tiene ranking."));
 
                 resultado.confirmarDestinoFinal(entidad);
+                log.info("Donación {}: destino final confirmado -> entidad {}", donacion.getId(), entidad.getId());
                 resultadosRepository.delete(resultado);
                 notificarAsignacion(donacion, entidad);
                 enviarEntregaALogistica(donacion, entidad);
@@ -171,6 +178,8 @@ public class DonacionesService {
                 break;
             case ENTREGA_FALLIDA:
                 donacion.falloEnEstado(datosActualizacion.getJustificacionEntregaFallida());
+                log.info("Donación {}: entrega fallida, justificación='{}'",
+                        donacion.getId(), datosActualizacion.getJustificacionEntregaFallida());
                 break;
             case VENCIDA:
                 donacion.falloEnEstado();
@@ -184,7 +193,8 @@ public class DonacionesService {
         // Sólo llega acá si la transición fue válida (las inválidas lanzan excepción antes).
         meterRegistry.counter("donatrack.donaciones.transiciones", "estado", nuevoEstado.name()).increment();
 
-        log.info("Donación {}: {} -> {}", donacion.getId(), donacion.getHistorialEstados().get(-2), donacion.getEstadoDonacion().getEstado()); // Verificar el cambio de estado (-2 para tener el anteúltimo estado, el último es el actual) [REVISAR!!]
+        // Trazabilidad y auditoría de estados (Entrega 2). El dashboard de logs filtra por este formato.
+        log.info("Donación {}: {} -> {}", donacion.getId(), anterior, donacion.getEstadoDonacion().getEstado());
 
         return donacion;
     }

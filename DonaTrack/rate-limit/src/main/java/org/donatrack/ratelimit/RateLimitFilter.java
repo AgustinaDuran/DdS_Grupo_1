@@ -75,6 +75,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 .expireAfterAccess(propiedades.getVentana())
                 .maximumSize(100_000)
                 .build();
+        // Configuración efectiva al arrancar: permite confirmar en Grafana qué límite tiene cada servicio.
+        log.info("Rate limit: habilitado={}, límite={}, ventana={}, rutasExcluidas={}, rutasInternas={}",
+                propiedades.isEnabled(), propiedades.getLimite(), propiedades.getVentana(),
+                propiedades.getExcluirRutas(), propiedades.getRutasInternas());
     }
 
     @Override

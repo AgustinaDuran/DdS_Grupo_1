@@ -8,6 +8,7 @@ import org.donatrack.model.Contacto;
 import org.donatrack.model.MedioEnvio;
 import org.donatrack.model.Notificacion;
 import org.donatrack.repository.NotificacionesRepository;
+import org.donatrack.util.Enmascarar;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -51,20 +52,27 @@ public class Notificador {
                 crearNotificacionDTO.getMensaje(),
                 medio);
 
+        Exception fallo = null;
         try {
             medio.notificar(nombreDestinatario, notificacion.getMensaje());
             notificacion.marcarComoEnviada();
             contar(contactoSeleccionado.getTipo(), "enviada");
-            log.info("Notificacion {} enviada a '{}' por {}.",
-                    notificacion.getId(), notificacion.getDestinatario(), contactoSeleccionado.getTipo());
         } catch (Exception e) {
+            fallo = e;
             notificacion.marcarComoFallida(e.getMessage());
             contar(contactoSeleccionado.getTipo(), "fallida");
-            log.error("Notificacion {} fallida hacia '{}': {}",
-                    notificacion.getId(), notificacion.getDestinatario(), e.getMessage(), e);
         }
 
+        // Se loguea después del save para que la notificación ya tenga id. El destino va enmascarado.
         this.notificacionesRepository.save(notificacion);
+        String destino = Enmascarar.contacto(notificacion.getDestinatario());
+        if (fallo == null) {
+            log.info("Notificacion {} enviada a '{}' por {}: estado=ENVIADA",
+                    notificacion.getId(), destino, contactoSeleccionado.getTipo());
+        } else {
+            log.error("Notificacion {} fallida hacia '{}' por {}: {}",
+                    notificacion.getId(), destino, contactoSeleccionado.getTipo(), fallo.getMessage(), fallo);
+        }
         return notificacion;
     }
 
@@ -87,9 +95,9 @@ public class Notificador {
         // medio "ninguno": el tipo recibido puede ser cualquier texto y no se usa como tag (cardinalidad).
         contar(null, "sin_medio");
 
-        log.warn("Notificacion {} no enviada a '{}': {}", notificacion.getId(), destino, motivo);
-
         this.notificacionesRepository.save(notificacion);
+        log.warn("Notificacion {} no enviada a '{}': {}", notificacion.getId(), Enmascarar.contacto(destino), motivo);
+
         return notificacion;
     }
 

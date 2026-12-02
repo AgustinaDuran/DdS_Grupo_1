@@ -5,6 +5,7 @@ import java.util.Map;
 
 import org.donatrack.config.EmailProperties;
 import org.donatrack.model.EnvioFallidoException;
+import org.donatrack.util.Enmascarar;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -40,6 +41,8 @@ public class BrevoClienteEmail implements ClienteEmail {
                                 "textContent", mensaje,
                                 "htmlContent", armarHtml(nombreDestinatario, mensaje));
 
+                String destinoLog = Enmascarar.contacto(destino);
+                long inicio = System.currentTimeMillis();
                 try {
                         restClient.post()
                                         .uri(propiedades.getApiUrl())
@@ -50,17 +53,18 @@ public class BrevoClienteEmail implements ClienteEmail {
                                         .retrieve()
                                         .toBodilessEntity();
 
-                        log.info("Mail enviado a '{}' via Brevo.", destino);
+                        log.info("Mail enviado a '{}' via Brevo ({} ms).", destinoLog, System.currentTimeMillis() - inicio);
 
                 } catch (RestClientResponseException e) {
                         // Brevo devuelve el motivo en el cuerpo: unauthorized, sender not valid, etc.
+                        // El mensaje de la excepción se loguea y se guarda en la notificación: va enmascarado.
                         throw new EnvioFallidoException(
-                                        "Brevo rechazo el envio a '" + destino + "' (HTTP " + e.getStatusCode().value()
+                                        "Brevo rechazo el envio a '" + destinoLog + "' (HTTP " + e.getStatusCode().value()
                                                         + "): " + e.getResponseBodyAsString(),
                                         e);
                 } catch (Exception e) {
                         throw new EnvioFallidoException(
-                                        "No se pudo contactar a Brevo para enviar a '" + destino + "': "
+                                        "No se pudo contactar a Brevo para enviar a '" + destinoLog + "': "
                                                         + e.getMessage(),
                                         e);
                 }

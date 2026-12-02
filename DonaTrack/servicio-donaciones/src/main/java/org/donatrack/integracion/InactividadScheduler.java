@@ -38,8 +38,12 @@ public class InactividadScheduler {
     @Scheduled(cron = "${donaciones.inactividad.cron:0 0 9 * * ?}")
     public void notificarDonantesInactivos() {
         LocalDateTime limite = LocalDateTime.now().minusDays(DIAS_INACTIVIDAD);
+        log.info("Inactividad: evaluando donantes (umbral {} días)", DIAS_INACTIVIDAD);
+        int evaluados = 0;
+        int notificados = 0;
 
         for (Donante donante : donantesService.obtenerDonantes()) {
+            evaluados++;
             Optional<LocalDateTime> ultimaDonacion = donante.getDonacionesHistoricas().stream()
                     .map(Donacion::getFechaIngreso)
                     .filter(f -> f != null)
@@ -50,7 +54,9 @@ public class InactividadScheduler {
                         "Hace más de " + DIAS_INACTIVIDAD + " días que no realizás una donación. "
                                 + "¡Te esperamos para seguir ayudando!"));
                 log.info("Notificación de inactividad enviada al donante {}", donante.getId());
+                notificados++;
             }
         }
+        log.info("Inactividad: evaluados={}, notificados={}", evaluados, notificados);
     }
 }

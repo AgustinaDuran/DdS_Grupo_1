@@ -40,8 +40,11 @@ import org.donatrack.service.excepciones.RankingNoCalculadoException;
 import org.donatrack.service.excepciones.TransicionEstadoInvalidaException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import jakarta.persistence.EntityManager;
@@ -49,6 +52,7 @@ import jakarta.persistence.EntityManager;
 // PATCH /api/donaciones/{id} con ASIGNACION_REALIZADA y VENCIDA (fase 5), contra una base H2.
 // Las integraciones (notificaciones, logística, incentivos) son mocks.
 @DataJpaTest
+@ExtendWith(OutputCaptureExtension.class)
 class AsignarDonacionTest {
 
     @Autowired private EntityManager em;
@@ -105,6 +109,35 @@ class AsignarDonacionTest {
         assertThat(guardada.getEntidadAEntregar().getId()).isEqualTo(sugerida.getId());
         assertThat(resultadosRepository.findByDonacionId(donacion.getId())).isEmpty();
         verify(brokerLogistica).registrarEntregas(any());
+    }
+
+    // Trazabilidad y auditoría (Entrega 2): cada cambio de estado deja una línea "Donación <id>: <anterior> -> <nuevo>"
+    // que el dashboard de logs de Grafana usa para contar transiciones. Antes este log tiraba
+    // IndexOutOfBoundsException (get(-2)) y hacía fallar todos los cambios de estado.
+    @Test
+    void elCambioDeEstadoQuedaLogueadoConElEstadoAnterior(CapturedOutput salida) {
+        guardarRankingCon(sugerida);
+
+        service.actualizarDonacion(donacion.getId(), asignarA(sugerida.getId()));
+
+        // Se compara sin la "ó" de "Donación": la consola de Windows puede no usar UTF-8 y mostrarla como "?".
+        assertThat(salida.getOut())
+                .contains(" " + donacion.getId() + ": EN_DEPOSITO -> ASIGNACION_REALIZADA")
+                .contains(" " + donacion.getId() + ": destino final confirmado -> entidad " + sugerida.getId());
+    }
+
+    @Test
+    void unaTransicionInvalidaQuedaLogueadaComoAdvertencia(CapturedOutput salida) {
+        guardarRankingCon(sugerida);
+        service.actualizarDonacion(donacion.getId(), asignarA(sugerida.getId()));
+        reiniciarContexto();
+
+        assertThatThrownBy(() -> service.actualizarDonacion(donacion.getId(), asignarA(sugerida.getId())))
+                .isInstanceOf(TransicionEstadoInvalidaException.class);
+        assertThat(salida.getOut())
+                .contains(" " + donacion.getId() + ": transici")
+                .contains(" ASIGNACION_REALIZADA -> ASIGNACION_REALIZADA")
+                .contains("WARN");
     }
 
     @Test

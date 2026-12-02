@@ -50,6 +50,30 @@ Comprobar el estado de salud de cada servicio Spring en `http://localhost:<puert
 
 Ejecutar `docker compose down` desde esta carpeta para detener y quitar los contenedores. Evitar `docker compose down -v` salvo que se quiera borrar también el volumen de MongoDB. Tener en cuenta que MySQL no tiene un volumen persistente configurado en este Compose; al quitar su contenedor con `down`, también se pierde su directorio de datos.
 
+## Observabilidad: métricas, logs y trazas
+
+Definir `GRAFANA_ADMIN_PASSWORD` en `.env` y levantar el sistema junto con el monitoreo:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.observabilidad.yml up -d --build
+```
+
+- Grafana: `http://localhost:3001` (usuario `admin`). Los dashboards están en la carpeta **DonaTrack**.
+- Prometheus: `http://localhost:9090` (ver `/targets`).
+- Alloy: `http://localhost:12345` (estado del pipeline de logs).
+
+Cada señal llega a Grafana por su propio camino:
+
+| Señal | Cómo se recolecta | Dónde se ve |
+|---|---|---|
+| Métricas | Prometheus lee `/actuator/prometheus` de cada servicio | Dashboard *DonaTrack — Visión general* |
+| Logs | Los servicios escriben por consola; Grafana Alloy los lee de Docker y los envía a Loki | Dashboard *DonaTrack — Logs* |
+| Trazas | Los servicios exportan spans por OTLP a Tempo (sólo con el archivo de observabilidad) | *Explore → Tempo*, o el link del `traceId` en cada log |
+
+En el dashboard *DonaTrack — Logs*, cargar un id en la variable **Id de donación** para ver toda la historia de esa donación en Donaciones y en Logística. Los mails y teléfonos aparecen enmascarados (`a***@mail.com`).
+
+**Autorestart:** cada servicio tiene un healthcheck y `restart: unless-stopped`. El contenedor `autoheal` reinicia los que quedan `unhealthy` (vivos pero sin responder). Para probarlo, congelar el proceso Java de un servicio con `docker exec api-incentivos sh -c "kill -STOP 1"`: el contenedor sigue corriendo pero deja de responder, el healthcheck falla 5 veces seguidas (unos 75 segundos) y autoheal lo reinicia. Seguirlo con `docker ps` o en los logs de `donatrack-autoheal`.
+
 ## Consultar Logística con GraphQL
 
 Enviar consultas `POST` a `http://localhost:8083/graphql` con un token JWT que incluya el rol `ADMIN`. Usar el filtro opcional por estado, donación o patente y seleccionar únicamente los campos necesarios:

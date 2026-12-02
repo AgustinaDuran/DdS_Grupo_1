@@ -72,7 +72,7 @@ public class LogisticaPollingScheduler {
                 // entidad, el historial de estados) falla con LazyInitializationException.
                 transactionTemplate.executeWithoutResult(status -> procesarEntrega(entrega));
             } catch (Exception e) {
-                log.warn("Error procesando la entrega {} de Logística: {}", entrega.getId(), e.getMessage());
+                log.warn("Error procesando la entrega {} de Logística: {}", entrega.getId(), e.getMessage(), e);
             }
         }
     }
@@ -133,11 +133,13 @@ public class LogisticaPollingScheduler {
 
         Long donacionId = parsearId(entrega.getDonacionId());
         if (donacionId == null) {
+            log.warn("Entrega {} de Logística: donacionId inválido '{}'", entrega.getId(), entrega.getDonacionId());
             return;
         }
 
         Donacion donacion = donacionesRepository.findById(donacionId).orElse(null);
         if (donacion == null) {
+            log.warn("Entrega {} de Logística: la donación {} no existe en Donaciones", entrega.getId(), donacionId);
             return;
         }
 
@@ -145,6 +147,9 @@ public class LogisticaPollingScheduler {
         if (estadoActual != null && estadoActual.getEstado() == estadoLogistica) {
             return; // ya sincronizado / ya notificado
         }
+
+        log.info("Donación {}: {} -> {} detectado en logística (camión {})", donacionId,
+                estadoActual != null ? estadoActual.getEstado() : null, estadoLogistica, entrega.getPatenteCamion());
 
         switch (estadoLogistica) {
             case EN_TRASLADO -> notificarInicioRuta(donacion, entrega);

@@ -9,7 +9,8 @@
 # Qué cambia respecto de local:
 # - No se publica ningún puerto (ni 9090 ni 3001). Grafana se accede por Caddy, con HTTPS, en
 #   https://grafana.<DOMAIN> (ver Caddyfile). Prometheus queda sólo en la red interna.
-# - Límite de memoria para que el monitoreo no le quite RAM a los servicios (~+400 MB en total).
+# - Límite de memoria para que el monitoreo no le quite RAM a los servicios (~+1 GB en total con
+#   Prometheus, Grafana, Loki, Tempo y Alloy).
 #
 # "!reset" (Docker Compose >= 2.24) borra la lista de puertos heredada; sin él, compose la sumaría.
 
@@ -17,6 +18,17 @@ services:
   prometheus:
     ports: !reset []
     mem_limit: 320m
+
+  # Logs y trazas: sólo en la red interna (Grafana los consulta por nombre de servicio).
+  loki:
+    mem_limit: 256m
+
+  tempo:
+    mem_limit: 256m
+
+  alloy:
+    ports: !reset []
+    mem_limit: 128m
 
   grafana:
     ports: !reset []

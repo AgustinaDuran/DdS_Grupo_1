@@ -63,6 +63,8 @@ public class LogisticaService {
                 .map(dto -> new Entrega(dto.getDonacionId(), dto.getDireccionDestino()))
                 .toList();
         entregaRepository.saveAll(nuevas);
+        log.info("Recibidas {} entregas nuevas desde Donaciones: donaciones={}", nuevas.size(),
+                nuevas.stream().map(Entrega::getDonacionId).toList());
     }
 
     public String planificarRutasDelDia() {
@@ -71,17 +73,26 @@ public class LogisticaService {
         List<Camion> camionesDisponibles = camionRepository.findByRutaActivaIsNullAndActivoTrue();
 
         if (entregasPendientes.isEmpty()) {
+            log.info("Planificación omitida: no hay entregas pendientes");
             return "No hay entregas pendientes para planificar.";
         }
         if (camionesDisponibles.isEmpty()) {
+            log.warn("Planificación omitida: no hay camiones disponibles ({} entregas pendientes)", entregasPendientes.size());
             return "No hay camiones disponibles para planificar.";
         }
 
         List<Entrega> lote = entregasPendientes.size() > MAX_ENTREGAS_POR_LOTE
                 ? entregasPendientes.subList(0, MAX_ENTREGAS_POR_LOTE)
                 : entregasPendientes;
+        if (entregasPendientes.size() > lote.size()) {
+            // El proveedor procesa como máximo 100 entregas por ejecución (Entrega 3).
+            log.warn("Planificación: quedan {} entregas para el próximo lote (máximo {} por ejecución)",
+                    entregasPendientes.size() - lote.size(), MAX_ENTREGAS_POR_LOTE);
+        }
 
         SolicitudOptimizadorDTO solicitud = new SolicitudOptimizadorDTO(camionesDisponibles, lote, urlCallback);
+        log.info("Planificación: pendientes={}, camiones={}, lote={}",
+                entregasPendientes.size(), camionesDisponibles.size(), lote.size());
 
         this.webClient.post()
                 .uri(optimizadorUrl)
@@ -89,8 +100,8 @@ public class LogisticaService {
                 .retrieve()
                 .toBodilessEntity()
                 .subscribe(
-                    response -> System.out.println("Petición enviada con éxito al optimizador externo."),
-                    error -> System.err.println("Error al conectar con el optimizador: " + error.getMessage())
+                    response -> log.info("Optimizador aceptó la solicitud de planificación ({} entregas)", lote.size()),
+                    error -> log.error("Optimizador no disponible: {}", error.getMessage())
                 );
 
         return "Solicitud de planificación enviada (" + lote.size() + " entregas, " + camionesDisponibles.size() + " camiones).";
@@ -117,6 +128,8 @@ public class LogisticaService {
             entregaRepository.saveAll(ruta.getEntregas()); // MONGO: sin cascade, el ordenVisita se guarda explícito
             camion.setRutaActiva(ruta);
             camionRepository.save(camion);
+            log.info("Ruta asignada al camión {}: {} entregas, donaciones={}", camion.getPatente(),
+                    ruta.getEntregas().size(), ruta.getEntregas().stream().map(Entrega::getDonacionId).toList());
         }
     }
 
@@ -181,11 +194,13 @@ public class LogisticaService {
 
     public void actualizarEstadoEntrega(String id, EstadoEntrega nuevoEstado, String fotoUrl, String motivo) {
         Entrega entrega = entregaRepository.findById(id).orElseThrow(() -> new RuntimeException("Entrega no encontrada: " + id));
- 
+        EstadoEntrega anterior = entrega.getEstado();
+
         entrega.CambiarEstado(nuevoEstado, fotoUrl, motivo);
         entregaRepository.save(entrega);
 
-        log.info("Entrega {} (donacion {}): {}, motivo={}", entrega.getId(), entrega.getDonacionId(), nuevoEstado, motivo); // Verificar que se actualice el estado de una entrega
+        log.info("Entrega {} (donacion {}): {} -> {}, motivo={}", entrega.getId(), entrega.getDonacionId(),
+                anterior, nuevoEstado, motivo);
  
         if (entrega.EsEstadoTerminal()) {
             liberarCamionSiRutaTerminada(entrega);
@@ -205,6 +220,7 @@ public class LogisticaService {
             if (ruta != null && ruta.EstaFinalizada()) {
                 camion.setRutaActiva(null);   // las entregas siguen en su colección como historial
                 camionRepository.save(camion);
+                log.info("Camión {} liberado: ruta finalizada", camion.getPatente());
             }
         });
     }

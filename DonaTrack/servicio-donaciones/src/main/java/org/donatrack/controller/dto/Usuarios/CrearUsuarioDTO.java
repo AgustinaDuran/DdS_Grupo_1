@@ -29,7 +29,6 @@ public class CrearUsuarioDTO {
     private RolUsuario rolUsuario;
 
     public CrearUsuarioDTO(CrearDonanteDTO crearDonanteDTO) {
-        System.out.println("Creando CrearUsuarioDTO a partir de CrearDonanteDTO: " + crearDonanteDTO);
         this.rolUsuario = crearDonanteDTO.getTipoUsuario();
 
         if (rolUsuario == RolUsuario.PERSONA) {

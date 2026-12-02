@@ -246,17 +246,20 @@ services:
     ports:
       - "8088:8088"
 
-autoheal:
-  image: willfarrell/autoheal:latest
-  container_name: donatrack-autoheal
-  restart: unless-stopped
-  mem_limit: 32m
-  environment:
-    AUTOHEAL_CONTAINER_LABEL: all
-    AUTOHEAL_INTERVAL: 10
-    AUTOHEAL_START_PERIOD: 120
-  volumes:
-    - /var/run/docker.sock:/var/run/docker.sock
+  # Autorestart (Entrega 7): reinicia cualquier contenedor cuyo healthcheck quede "unhealthy".
+  # El "restart: unless-stopped" de cada servicio sólo cubre que el proceso muera; esto cubre que
+  # siga vivo pero sin responder.
+  autoheal:
+    image: willfarrell/autoheal:latest
+    container_name: donatrack-autoheal
+    restart: unless-stopped
+    mem_limit: 32m
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: all
+      AUTOHEAL_INTERVAL: 10
+      AUTOHEAL_START_PERIOD: 120
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   mongo-data:

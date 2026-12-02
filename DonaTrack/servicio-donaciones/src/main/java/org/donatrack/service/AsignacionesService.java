@@ -17,6 +17,8 @@ import org.donatrack.dominio.donacion.TipoEstado;
 import org.donatrack.repository.DonacionesRepository;
 import org.donatrack.repository.EntidadesBeneficiariasRepository;
 import org.donatrack.repository.ResultadoAsignacionRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -29,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AsignacionesService {
 
+    private static final Logger log = LoggerFactory.getLogger(AsignacionesService.class);
     private static final int TAMANIO_MAXIMO = 50;
 
     private final CoordinadorAsignacion coordinadorAsignacion;
@@ -48,7 +51,12 @@ public class AsignacionesService {
 
     // Ejecución a demanda del cálculo nocturno. Devuelve cuántas donaciones procesó.
     public int ejecutarCalculo() {
-        return coordinadorAsignacion.generarRecomendaciones().size();
+        log.info("Inicio del cálculo de rankings de asignación (origen=API)");
+        long inicio = System.currentTimeMillis();
+        int procesadas = coordinadorAsignacion.generarRecomendaciones().size();
+        log.info("Fin del cálculo de rankings de asignación (origen=API): {} donaciones procesadas, duracionMs={}",
+                procesadas, System.currentTimeMillis() - inicio);
+        return procesadas;
     }
 
     // Donaciones en depósito con el resumen de su ranking. Lo que entró primero va primero.

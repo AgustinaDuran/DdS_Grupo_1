@@ -5,6 +5,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -18,6 +20,7 @@ import org.springframework.web.client.HttpClientErrorException;
 /** Crea cuentas de donantes en Keycloak mediante la cuenta técnica del sistema. */
 @Component
 public class KeycloakUserClient {
+    private static final Logger log = LoggerFactory.getLogger(KeycloakUserClient.class);
     private final RestClient keycloak;
     private final String realm;
     private final String clientId;
@@ -62,6 +65,8 @@ public class KeycloakUserClient {
         } catch (HttpClientErrorException.Conflict exception) {
             throw new IllegalArgumentException("Ya existe una cuenta de acceso con ese correo.");
         } catch (RestClientResponseException exception) {
+            // Caída o mala configuración de Keycloak: se ve en Grafana aunque al cliente le llegue un error genérico.
+            log.error("Keycloak: fallo al crear la cuenta de acceso, status={}", exception.getStatusCode().value());
             throw new IllegalStateException("No se pudo crear la cuenta de acceso del donante.");
         }
     }
@@ -72,8 +77,11 @@ public class KeycloakUserClient {
             keycloak.delete().uri("/admin/realms/{realm}/users/{id}", realm, keycloakUserId)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + obtenerTokenTecnico())
                     .retrieve().toBodilessEntity();
-        } catch (RestClientResponseException ignored) {
-            // No se oculta el error original si la compensación remota falla.
+        } catch (RestClientResponseException e) {
+            // No se oculta el error original si la compensación remota falla, pero queda registrado:
+            // la cuenta quedó huérfana en Keycloak y hay que borrarla a mano.
+            log.warn("Keycloak: no se pudo eliminar la cuenta {} (compensación), status={}",
+                    keycloakUserId, e.getStatusCode().value());
         }
     }
 

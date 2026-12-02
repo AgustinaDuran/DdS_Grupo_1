@@ -115,6 +115,10 @@ public class ManejadorGlobalDeErrores extends ResponseEntityExceptionHandler {
     }
 
     private ResponseEntity<Object> responder(HttpStatus status, String codigo, String mensaje) {
+        // Errores de dominio (4xx): sin esto no dejan rastro. Los 5xx ya se loguean completos arriba.
+        if (status.is4xxClientError()) {
+            log.warn("{} {}: {}", status.value(), codigo, mensaje);
+        }
         return ResponseEntity.status(status).body(new ErrorDTO(status.value(), codigo, mensaje));
     }
 }
