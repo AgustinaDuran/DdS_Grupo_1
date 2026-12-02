@@ -24,11 +24,14 @@ import org.donatrack.service.excepciones.DonacionNoEncontradaException;
 import org.donatrack.service.excepciones.RankingNoCalculadoException;
 import org.donatrack.service.excepciones.TransicionEstadoInvalidaException;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 
 @Service
 public class DonacionesService {
+    private static final Logger log = LoggerFactory.getLogger(DonacionesService.class);
     private DonacionesRepository donacionesRepository;
     private DonacionesCompletasRepository donacionesCompletasRepository;
     private DonantesService donantesService;
@@ -94,6 +97,7 @@ public class DonacionesService {
 
         List<Donacion> donacionesSegmentadas = donacionCompleta.segmentarDonacion();
         donacionesRepository.saveAll(donacionesSegmentadas);
+        log.info("Donación segmentada: donanteId = {}, bienes={}, resultantes={}", donante.getId(), itemBienes.size(), donacionesSegmentadas.size()); // Para ver que funcione la segmentación
         donacionesSegmentadas.forEach(this::contarDonacionRegistrada);
 
         donacionesSegmentadas.forEach(d -> donante.agregarDonacionHistorica(d)); // de nuevo, puede que labure con ID's
@@ -179,6 +183,8 @@ public class DonacionesService {
 
         // Sólo llega acá si la transición fue válida (las inválidas lanzan excepción antes).
         meterRegistry.counter("donatrack.donaciones.transiciones", "estado", nuevoEstado.name()).increment();
+
+        log.info("Donación {}: {} -> {}", donacion.getId(), donacion.getHistorialEstados().get(-2), donacion.getEstadoDonacion().getEstado()); // Verificar el cambio de estado (-2 para tener el anteúltimo estado, el último es el actual) [REVISAR!!]
 
         return donacion;
     }

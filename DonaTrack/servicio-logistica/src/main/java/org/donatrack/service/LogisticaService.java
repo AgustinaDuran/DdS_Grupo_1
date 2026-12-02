@@ -91,6 +91,9 @@ public class LogisticaService {
     }
 
     public void procesarCallbackPlanificador(List<RutaReparto> rutas) {
+
+        log.info("Callback del planificador: {} rutas recibidas", rutas.size());
+
         for (RutaReparto ruta : rutas) {
             Camion camion = camionRepository.findById(ruta.getPatenteCamion()).orElseThrow(() -> new RuntimeException("Camión no encontrado: " + ruta.getPatenteCamion()));
 
@@ -166,6 +169,8 @@ public class LogisticaService {
             entregaRepository.save(entrega);
             camionRepository.save(camion); // MONGO: la fecha de inicio vive en la ruta embebida, hay que guardar el camión
         }
+
+        log.info("Ruta iniciada: Camion {}, {} entregas -> EN_TRASLADO", patente, ruta.getEntregas().size());
     }
 
     public void actualizarEstadoEntrega(String id, EstadoEntrega nuevoEstado, String fotoUrl, String motivo) {
@@ -173,6 +178,8 @@ public class LogisticaService {
  
         entrega.CambiarEstado(nuevoEstado, fotoUrl, motivo);
         entregaRepository.save(entrega);
+
+        log.info("Entrega {} (donacion {}): {}, motivo={}", entrega.getId(), entrega.getDonacionId(), nuevoEstado, motivo); // Verificar que se actualice el estado de una entrega
  
         if (entrega.EsEstadoTerminal()) {
             liberarCamionSiRutaTerminada(entrega);

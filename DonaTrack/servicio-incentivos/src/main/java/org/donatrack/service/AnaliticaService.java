@@ -12,6 +12,8 @@ import org.donatrack.repository.DonanteRepository;
 import org.donatrack.repository.RankingRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.*;
 import java.util.*;
@@ -19,6 +21,7 @@ import java.util.*;
 @Service
 public class AnaliticaService {
 
+    private static final Logger log = LoggerFactory.getLogger(AnaliticaService.class);
     private final DonanteRepository donanteRepository;
     private final RankingRepository rankingRepository;
     private final AutomatizacionService automatizacionService;
@@ -62,6 +65,8 @@ public class AnaliticaService {
                 donante.GetNombreUsuario(), mision.GetDescripcion(), mision.GetInsigniaOtorgada());
             notificarDonante(donacionDto,
                     "¡Felicitaciones! Cumpliste la misión: " + mision.GetDescripcion() + ".");
+            
+            log.info("Mision {} cumplida por {} -> insignia {}", mision.getClass().getSimpleName(), donante.GetNombreUsuario(), mision.GetInsigniaOtorgada()); // Verificar notificación de misiones cumplidas
         }
 
         if (resultado.GetNuevaCategoria() != null) {
@@ -70,6 +75,7 @@ public class AnaliticaService {
             automatizacionService.NotificarSubidaDeCategoria(donante.GetNombreUsuario(), resultado.GetNuevaCategoria());
             notificarDonante(donacionDto,
                     "¡Felicitaciones! Subiste a la categoría " + resultado.GetNuevaCategoria() + ".");
+            log.info("El usuario {} subio a la categoria {}", donante.GetNombreUsuario(), resultado.GetNuevaCategoria()); // Verificar que funcione el cambio de categoría de donantes
         }
     }
 
