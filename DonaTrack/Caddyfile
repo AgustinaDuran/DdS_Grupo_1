@@ -27,6 +27,19 @@
 	}
 }
 
+# Frontend. Ej: https://app.68-211-177-89.sslip.io
+app.{$DOMAIN} {
+	encode gzip
+	reverse_proxy frontend:3000
+}
+
+# Keycloak (login, registro y consola en /admin). Ej: https://auth.68-211-177-89.sslip.io
+# Keycloak no admite logins por HTTP fuera de localhost: por eso va detrás de Caddy con HTTPS.
+auth.{$DOMAIN} {
+	encode gzip
+	reverse_proxy keycloak:8080
+}
+
 # Grafana (sólo si se levanta también docker-compose.observabilidad.yml; si no, este dominio responde 502).
 # Ej: https://grafana.68-211-177-89.sslip.io. Prometheus no se publica: Grafana lo consulta por la red interna.
 grafana.{$DOMAIN} {

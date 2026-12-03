@@ -89,3 +89,7 @@ query EntregasPendientes($filtro: FiltroEntregaInput) {
 ```
 
 Enviar las variables `{"filtro":{"estado":"PENDIENTE"}}` en la solicitud GraphQL. Consultar también `entrega(id: ID!)`, `camiones` y `rutasActivas`. Mantener las operaciones de escritura y el callback del optimizador en los endpoints REST existentes.
+
+## Despliegue
+
+Para levantar el sistema completo en una VM (backend, Keycloak, frontend y monitoreo), ver [docs/despliegue.md](docs/despliegue.md).
