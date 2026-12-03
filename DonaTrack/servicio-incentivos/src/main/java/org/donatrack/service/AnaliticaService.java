@@ -101,7 +101,7 @@ public class AnaliticaService {
 
     @Transactional(readOnly = true)
     public PerfilAnaliticoDTO ObtenerEstadisticasGenerales(String nombreUsuario) {
-        DonanteIncentivos donante = donanteRepository.findById(nombreUsuario).orElseThrow(() -> new DonanteNoEncontradoException(nombreUsuario));
+        DonanteIncentivos donante = donanteOInicial(nombreUsuario);
 
         Integer posicionRanking = CalcularPosicionRanking(nombreUsuario);
 
@@ -119,7 +119,7 @@ public class AnaliticaService {
 
     @Transactional(readOnly = true)
     public List<MisionProgresoDTO> ObtenerProgresoMisiones(String nombreUsuario) {
-        DonanteIncentivos donante = donanteRepository.findById(nombreUsuario).orElseThrow(() -> new DonanteNoEncontradoException(nombreUsuario));
+        DonanteIncentivos donante = donanteOInicial(nombreUsuario);
 
         List<MisionProgresoDTO> progresoList = new ArrayList<>();
         
@@ -137,13 +137,23 @@ public class AnaliticaService {
 
     @Transactional(readOnly = true)
     public List<InsigniaDTO> ObtenerInsignias(String nombreUsuario) {
-        DonanteIncentivos donante = donanteRepository.findById(nombreUsuario).orElseThrow(() -> new DonanteNoEncontradoException(nombreUsuario));
+        DonanteIncentivos donante = donanteOInicial(nombreUsuario);
 
         List<InsigniaDTO> dtos = new ArrayList<>();
         for (Insignia insignia : donante.GetInsigniasGanadas()) {
             dtos.add(new InsigniaDTO(insignia.GetNombre(),insignia.GetImagen()));
         }
         return dtos;
+    }
+
+    /**
+     * Incentivos recién guarda a un donante cuando Donaciones le informa su primera donación. Hasta entonces
+     * (por ejemplo, alguien que acaba de registrarse con Google) no es un "donante inexistente" sino uno sin
+     * actividad: se responde con su estado inicial (categoría de entrada, misiones en 0, sin insignias) armado
+     * en memoria. No se persiste: estos métodos son de solo lectura.
+     */
+    private DonanteIncentivos donanteOInicial(String nombreUsuario) {
+        return donanteRepository.findById(nombreUsuario).orElseGet(() -> new DonanteIncentivos(nombreUsuario));
     }
 
     private Integer CalcularPosicionRanking(String nombreUsuario) {

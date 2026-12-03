@@ -162,6 +162,40 @@ Destino tras el login para cada caso y que el email salga de la sesión.
 
 ---
 
+## 5 bis. Panel del donante nuevo (sin donaciones)
+
+**Problema:** después de completar el perfil, el panel `/donante` mostraba errores rojos ("Donante no encontrado:
+Facundo…", "No se pudo cargar el historial de aportes", misiones e insignias sin cargar).
+
+**Causa:** el Servicio de Incentivos guarda a un donante recién cuando Donaciones le informa su **primera
+donación** (`POST /api/incentivos/donantes/{nombre}/donaciones`). Antes de eso, perfil, misiones y vitrina
+respondían 404 (`DonanteNoEncontradoException`), y el front mostraba cualquier falla como error.
+
+**Idea clave para la defensa:** "donante sin actividad" no es lo mismo que "recurso inexistente". Un donante
+nuevo tiene un estado válido: categoría inicial, 0 donaciones, misiones del primer nivel en 0% y sin insignias.
+
+### Backend (`servicio-incentivos`, `AnaliticaService`)
+- `donanteOInicial(nombre)`: `findById(...).orElseGet(() -> new DonanteIncentivos(nombre))`. Arma el donante
+  inicial **en memoria y no lo guarda** (los métodos son `@Transactional(readOnly = true)`); se persiste recién
+  con la primera donación, como antes.
+- Lo usan `ObtenerEstadisticasGenerales`, `ObtenerProgresoMisiones` y `ObtenerInsignias`. Se borró
+  `DonanteNoEncontradoException`, que quedó sin usos.
+- Tests `DonanteSinActividadTest`: perfil en cero, misiones del primer nivel sin progreso, vitrina vacía y que
+  no se guarda nada.
+
+### Frontend
+- `src/lib/donante-panel.js` (puro, con `test/donante-panel.test.js`):
+  - `cargarSeccion`: un **404 = sección vacía**, no error; los avisos rojos quedan para fallas reales (5xx,
+    servicio caído). Esto también cubre el ranking del mes no publicado y deja el panel bien aunque el servidor
+    todavía tenga el back viejo (defensa en profundidad).
+  - `armarPanelDonante`: lo que antes estaba dentro de la ruta, más `sinDonaciones` y `misionesPorEmpezar`.
+    Sin donaciones, "Posición" y "Vs. mes anterior" muestran "—" (un 0% o un puesto 0 confunde).
+- `routes/donor.js` quedó reducido a pedir las 4 secciones en paralelo (`Promise.all`) y delegar el armado.
+- Vistas: tarjeta "Todavía no registraste donaciones" que explica qué hacer (llevar la donación al depósito)
+  con links a "Cómo funciona" y a la galería de entregas; textos vacíos que explican en vez de culpar.
+
+---
+
 ## 6. Decisiones de seguridad (preguntas probables en la defensa)
 
 - **¿Por qué los tokens no están en el navegador?** El front es SSR: los tokens viven en la sesión del
