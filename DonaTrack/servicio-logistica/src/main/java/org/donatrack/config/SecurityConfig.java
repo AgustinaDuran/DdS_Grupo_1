@@ -24,6 +24,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/logistica/entregas", "/api/logistica/rutas").permitAll()
                         .requestMatchers(HttpMethod.PUT, "/api/logistica/camiones/*/ubicacion").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/logistica/entregas/**", "/api/logistica/rutas-activas").permitAll()
+                        // La entidad confirma la recepción o avisa que no la recibió (el controller la limita a esos dos estados)
+                        .requestMatchers(HttpMethod.PUT, "/api/logistica/entregas/*/estado").hasAnyRole("ADMIN", "ENTIDAD")
                         .requestMatchers("/api/logistica/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2

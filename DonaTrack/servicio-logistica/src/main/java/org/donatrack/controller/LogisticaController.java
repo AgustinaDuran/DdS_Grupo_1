@@ -13,17 +13,27 @@ import org.donatrack.service.LogisticaService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/logistica")
 @CrossOrigin(origins = "*")
 public class LogisticaController {
 
+    private static final Set<EstadoEntrega> ESTADOS_DE_LA_ENTIDAD = EnumSet.of(EstadoEntrega.ENTREGADA, EstadoEntrega.NO_RECIBIDA);
+
     @Autowired
     private LogisticaService logisticaService;
+
+    private static boolean esAdmin(Authentication authentication) {
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(autoridad -> "ROLE_ADMIN".equals(autoridad.getAuthority()));
+    }
 
     @PostMapping("/entregas")
     public ResponseEntity<String> recibirNuevasEntregas(@RequestBody DepositoDTO depositoDTO) {
@@ -54,12 +64,22 @@ public class LogisticaController {
         return ResponseEntity.ok("Ruta iniciada. Entregas en estado EN_TRASLADO.");
     }
 
+    /**
+     * El admin puede llevar la entrega a cualquier estado válido. La entidad solo puede confirmar
+     * la recepción (ENTREGADA) o avisar que no la recibió (NO_RECIBIDA).
+     */
     @PutMapping("/entregas/{id}/estado")
     public ResponseEntity<String> cambiarEstadoEntrega(
             @PathVariable String id,
             @RequestParam EstadoEntrega nuevoEstado,
             @RequestParam(required = false) String fotoUrl,
-            @RequestParam(required = false) String motivo) {
+            @RequestParam(required = false) String motivo,
+            Authentication authentication) {
+
+        if (!esAdmin(authentication) && !ESTADOS_DE_LA_ENTIDAD.contains(nuevoEstado)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body("La entidad solo puede confirmar la recepción o informar que no la recibió.");
+        }
 
         logisticaService.actualizarEstadoEntrega(id, nuevoEstado, fotoUrl, motivo);
         return ResponseEntity.ok("Estado de la entrega " + id + " actualizado a " + nuevoEstado);

@@ -1,9 +1,8 @@
 package org.donatrack.controller;
 
-import java.util.List;
-
 import org.donatrack.controller.dto.CrearNotificacionDTO;
 import org.donatrack.controller.dto.NotificacionResultadoDTO;
+import org.donatrack.controller.dto.PaginaDTO;
 import org.donatrack.model.Notificacion;
 import org.donatrack.service.Notificador;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +11,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
@@ -41,8 +41,11 @@ public class NotificadorController {
         return ResponseEntity.ok(new NotificacionResultadoDTO(notificacion));
     }
 
+    /** Historial paginado (las más recientes primero). page empieza en 0; size se acota a 1..50. */
     @GetMapping
-    public ResponseEntity<List<Notificacion>> obtenerHistorial() {
-        return ResponseEntity.ok(notificador.obtenerNotificaciones());
+    public ResponseEntity<PaginaDTO<Notificacion>> obtenerHistorial(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return ResponseEntity.ok(PaginaDTO.de(notificador.obtenerNotificaciones(page, size)));
     }
 }

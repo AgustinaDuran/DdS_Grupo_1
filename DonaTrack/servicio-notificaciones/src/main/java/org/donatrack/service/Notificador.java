@@ -11,12 +11,16 @@ import org.donatrack.repository.NotificacionesRepository;
 import org.donatrack.util.Enmascarar;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 @Service
 public class Notificador {
 
     private static final Logger log = LoggerFactory.getLogger(Notificador.class);
+    static final int TAMANIO_MAXIMO = 50;
 
     private final NotificacionesRepository notificacionesRepository;
     private final MedioEnvioFactory medioEnvioFactory;
@@ -110,7 +114,12 @@ public class Notificador {
         meterRegistry.counter("donatrack.notificaciones", "medio", medio, "resultado", resultado).increment();
     }
 
-    public List<Notificacion> obtenerNotificaciones() {
-        return this.notificacionesRepository.findAll();
+    /** Historial paginado, las más recientes primero. El tamaño se acota a 1..TAMANIO_MAXIMO. */
+    public Page<Notificacion> obtenerNotificaciones(int pagina, int tamanio) {
+        PageRequest pedido = PageRequest.of(
+                Math.max(pagina, 0),
+                Math.clamp(tamanio, 1, TAMANIO_MAXIMO),
+                Sort.by(Sort.Direction.DESC, "fechaEnvio").and(Sort.by(Sort.Direction.DESC, "id")));
+        return this.notificacionesRepository.findAll(pedido);
     }
 }
