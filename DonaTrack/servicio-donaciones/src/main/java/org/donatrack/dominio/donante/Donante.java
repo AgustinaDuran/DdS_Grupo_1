@@ -62,11 +62,6 @@ public abstract class Donante {
         List<Donacion> donaciones = donacionesHistoricas.stream()
                 .filter(d -> d.getEstadoDonacion() == estado)
                 .toList();
-        // System.out.println("Donaciones filtradas por " + estado.name());
-
-        // for(Donacion donacion: donaciones) {
-        //     System.out.println("Donacion: " + donacion);
-        // }
         return donaciones;
     }
 
@@ -74,12 +69,6 @@ public abstract class Donante {
         List<Donacion> donaciones = donacionesHistoricas.stream()
                 .filter(d -> d.getSubcategoria() == subcategoria)
                 .toList();
-
-        // System.out.println("Donaciones filtradas por " + subcategoria.getNombre());
-
-        // for(Donacion donacion: donaciones) {
-        //     System.out.println("Donacion: " + donacion);
-        // }
 
         return donaciones;
     }

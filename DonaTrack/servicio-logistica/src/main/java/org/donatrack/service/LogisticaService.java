@@ -54,10 +54,6 @@ public class LogisticaService {
 
     
 
-//    public void registrarNuevasEntregas(List<Entrega> nuevasEntregas) {
-//        entregaRepository.saveAll(nuevasEntregas);
-//    }
-
     public void registrarNuevasEntregas(List<EntregaEntranteDTO> entregas) {
         List<Entrega> nuevas = entregas.stream()
                 .map(dto -> new Entrega(dto.getDonacionId(), dto.getDireccionDestino()))

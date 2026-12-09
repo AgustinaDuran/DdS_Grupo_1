@@ -61,38 +61,6 @@ public abstract class EstadoDonacion {
         return this.estadosValidos.contains(nuevoEstado);
     }
 
-
-
-    /* 
-    public void asignar(Donacion d) {
-        throw new RuntimeException("No se puede asignar la donación en el estado actual.");
-    }
-
-    
-    public void planificarRuta(Donacion d) {
-        throw new RuntimeException("No se puede planificar ruta en el estado actual.");
-    }
-    
-    public void iniciarTraslado(Donacion d) {
-        throw new RuntimeException("No se puede iniciar el traslado en el estado actual.");
-    }
-    
-    public void confirmarEntrega(Donacion d) {
-        throw new RuntimeException("No se puede confirmar la entrega en el estado actual.");
-    }
-    
-    public void registrarEntregaFallida(Donacion d, String justificacion) {
-        throw new RuntimeException("No se puede registrar una entrega fallida en el estado actual.");
-    }
-    
-    public void marcarComoVencida(Donacion d) {
-        throw new RuntimeException("No se puede vencer la donación en el estado actual.");
-    }
-    
-    public void volverADeposito(Donacion d) {
-        throw new RuntimeException("No se puede volver al depósito en el estado actual.");
-    }
-    */
-    
+   
 
 }
