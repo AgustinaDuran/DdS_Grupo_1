@@ -50,6 +50,40 @@ Comprobar el estado de salud de cada servicio Spring en `http://localhost:<puert
 
 Ejecutar `docker compose down` desde esta carpeta para detener y quitar los contenedores. Evitar `docker compose down -v` salvo que se quiera borrar también el volumen de MongoDB. Tener en cuenta que MySQL no tiene un volumen persistente configurado en este Compose; al quitar su contenedor con `down`, también se pierde su directorio de datos.
 
+## Script de base de datos y datos de prueba
+
+La carpeta `db/datos-prueba/` tiene la estructura de las bases y un conjunto de datos de ejemplo:
+
+- `estructura-y-datos.sql`: crea las bases `donaciones`, `incentivos` y `notificaciones`, todas sus tablas (las mismas que generan las entidades JPA) y las carga con datos de prueba. Incluye catálogo, donantes, entidades beneficiarias con necesidades, donaciones en cada estado del ciclo de vida con su historial, insignias, rankings y notificaciones.
+- `logistica-datos.js`: carga la base MongoDB de Logística con las entregas de esas donaciones y la flota de camiones, uno de ellos con una ruta en curso.
+
+`docker-compose.yml` ejecuta ambos scripts solo, la primera vez que se crea cada base. Para volver a los datos de prueba desde cero, ejecutar `docker compose down -v` y levantar de nuevo. Esto borra todo lo cargado, también el volumen de MongoDB. Los compose de producción y de despliegue no los montan.
+
+Para cargarlos a mano sobre un MySQL 8 y un MongoDB vacíos:
+
+```bash
+mysql -u root -p < db/datos-prueba/estructura-y-datos.sql
+mongosh < db/datos-prueba/logistica-datos.js
+```
+
+Los correos de prueba usan el dominio reservado `example.com`.
+
+### Cuentas de prueba
+
+`docker-compose.yml` también importa en Keycloak una cuenta por cada donante y cada entidad de los datos de prueba, más un administrador. Las cuentas están definidas en `db/datos-prueba/keycloak/donatrack-users-0.json`. Todas usan la contraseña `DonaTrack2026`:
+
+| Usuario | Rol | Qué ve en el front |
+| --- | --- | --- |
+| `admin` | ADMIN | Panel de administración: donaciones pendientes con su ranking, logística, rankings y notificaciones |
+| `ana.garcia` | DONANTE | 5 donaciones en distintos estados, 3 insignias |
+| `martin.lopez` | DONANTE | Una entrega fallida y una donación en depósito |
+| `supermercadosdelsur` | DONANTE | Donante jurídico con donaciones entregadas y una vencida |
+| `comedor.lospibitos` | ENTIDAD | Comedor Los Pibitos |
+| `escuela12` | ENTIDAD | Escuela Rural N° 12, con una entrega en camino |
+| `aprenderjuntos` | ENTIDAD | Asociación Civil Aprender Juntos |
+
+La imagen de Keycloak solo trae el realm. Las cuentas se montan desde el compose de desarrollo, así que no existen en producción ni en el despliegue.
+
 ## Observabilidad: métricas, logs y trazas
 
 Definir `GRAFANA_ADMIN_PASSWORD` en `.env` y levantar el sistema junto con el monitoreo:

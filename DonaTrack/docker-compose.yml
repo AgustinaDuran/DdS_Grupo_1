@@ -24,11 +24,18 @@ services:
       MYSQL_ROOT_PASSWORD: root
       # MYSQL_DATABASE: donatrack
     volumes:
-      - ./db/init:/docker-entrypoint-initdb.d:ro
+      # MySQL corre estos scripts en orden alfabético la primera vez que crea la base:
+      # primero los esquemas y usuarios de cada servicio, después la estructura y los datos de prueba.
+      # Los datos de prueba se montan sólo acá: docker-compose.prod.yml monta únicamente db/init.
+      - ./db/init/esquemas-iniciales.sql:/docker-entrypoint-initdb.d/01-esquemas-iniciales.sql:ro
+      - ./db/datos-prueba/estructura-y-datos.sql:/docker-entrypoint-initdb.d/02-estructura-y-datos.sql:ro
     ports:
       - "3306:3306"
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      # Por TCP (127.0.0.1) y no por socket: mientras corre los scripts de inicialización, MySQL levanta
+      # un servidor temporal sin red que responde al ping por socket. Si el healthcheck lo diera por
+      # sano, los servicios arrancarían antes de que termine la carga y no podrían conectarse.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--protocol=TCP", "-uroot", "-proot"]
       interval: 5s
       timeout: 5s
       # En el primer arranque MySQL inicializa su directorio de datos y tarda mas de un minuto:
@@ -46,6 +53,10 @@ services:
     command: ["start-dev", "--import-realm"]
     ports:
       - "8084:8080"
+    volumes:
+      # Cuentas de prueba (una por donante y entidad de db/datos-prueba, más un admin). Se importan junto
+      # con el realm, que viene dentro de la imagen. Sólo en desarrollo: la imagen no las incluye.
+      - ./db/datos-prueba/keycloak/donatrack-users-0.json:/opt/keycloak/data/import/donatrack-users-0.json:ro
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?Definir KEYCLOAK_ADMIN_USERNAME en .env}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Definir KEYCLOAK_ADMIN_PASSWORD en .env}
@@ -70,6 +81,8 @@ services:
       - "27017:27017"
     volumes:
       - mongo-data:/data/db
+      # Datos de prueba de Logística: Mongo lo ejecuta sólo si el volumen mongo-data está vacío.
+      - ./db/datos-prueba/logistica-datos.js:/docker-entrypoint-initdb.d/logistica-datos.js:ro
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
       interval: 5s
@@ -106,7 +119,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: donaciones
       SERVICES_NOTIFICACIONES_URL: http://servicio-notificaciones:8081
       SERVICES_INCENTIVOS_URL: http://servicio-incentivos:8082
-      SERVICES_LOGISTICA_URL: http://68.211.177.89:8083
+      SERVICES_LOGISTICA_URL: http://servicio-logistica:8083
       SERVICES_LOGISTICA_MOCK_URL: http://servicio-logistica-mock:8088
       SERVICES_KEYCLOAK_URL: ${KEYCLOAK_INTERNAL_URL:-http://keycloak:8080}
       KEYCLOAK_REGISTRATION_CLIENT_ID: donatrack-registration

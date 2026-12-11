@@ -170,7 +170,7 @@ El modelo de Logística se consulta casi siempre "por agregado": el camión con 
 **Trade-off:** se pierde la transaccionalidad entre documentos (MongoDB standalone no la soporta), así que cada operación guarda explícitamente los documentos que modifica. Es aceptable porque cada operación de Logística toca un solo camión y sus entregas, y el polling de Donaciones tolera estados intermedios.
 
 ### Base de datos por entorno
-- **Desarrollo local:** una instancia de MySQL con un esquema y un usuario por servicio relacional (`db/init/esquemas-iniciales.sql`), y una instancia de MongoDB para Logística.
+- **Desarrollo local:** una instancia de MySQL con un esquema y un usuario por servicio relacional (`db/init/esquemas-iniciales.sql`), y una instancia de MongoDB para Logística. En el primer arranque se cargan la estructura y los datos de prueba de `db/datos-prueba/`.
 - **Despliegue de Logística:** tiene su **propia instancia de MongoDB**, accesible solo desde la red interna del servicio.
 
 ---

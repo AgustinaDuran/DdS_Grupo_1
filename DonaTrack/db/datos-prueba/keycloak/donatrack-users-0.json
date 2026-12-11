@@ -1,0 +1,82 @@
+{
+  "realm": "donatrack",
+  "users": [
+    {
+      "id": "5d1f0c2a-1b3e-4c5d-8e6f-000000000001",
+      "username": "admin",
+      "email": "admin@donatrack.org",
+      "emailVerified": true,
+      "firstName": "Administración",
+      "lastName": "DonaTrack",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "DonaTrack2026", "temporary": false }],
+      "realmRoles": ["ADMIN"]
+    },
+    {
+      "id": "5d1f0c2a-1b3e-4c5d-8e6f-000000000101",
+      "username": "ana.garcia",
+      "email": "ana.garcia@example.com",
+      "emailVerified": true,
+      "firstName": "Ana",
+      "lastName": "García",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "DonaTrack2026", "temporary": false }],
+      "realmRoles": ["DONANTE"]
+    },
+    {
+      "id": "5d1f0c2a-1b3e-4c5d-8e6f-000000000102",
+      "username": "martin.lopez",
+      "email": "martin.lopez@example.com",
+      "emailVerified": true,
+      "firstName": "Martín",
+      "lastName": "López",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "DonaTrack2026", "temporary": false }],
+      "realmRoles": ["DONANTE"]
+    },
+    {
+      "id": "5d1f0c2a-1b3e-4c5d-8e6f-000000000103",
+      "username": "supermercadosdelsur",
+      "email": "donaciones@supermercadosdelsur.example.com",
+      "emailVerified": true,
+      "firstName": "Supermercados del Sur",
+      "lastName": "S.A.",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "DonaTrack2026", "temporary": false }],
+      "realmRoles": ["DONANTE"]
+    },
+    {
+      "id": "5d1f0c2a-1b3e-4c5d-8e6f-000000000201",
+      "username": "comedor.lospibitos",
+      "email": "comedor.lospibitos@example.com",
+      "emailVerified": true,
+      "firstName": "Comedor",
+      "lastName": "Los Pibitos",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "DonaTrack2026", "temporary": false }],
+      "realmRoles": ["ENTIDAD"]
+    },
+    {
+      "id": "5d1f0c2a-1b3e-4c5d-8e6f-000000000202",
+      "username": "escuela12",
+      "email": "escuela12.marianomoreno@example.com",
+      "emailVerified": true,
+      "firstName": "Escuela Rural N° 12",
+      "lastName": "Mariano Moreno",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "DonaTrack2026", "temporary": false }],
+      "realmRoles": ["ENTIDAD"]
+    },
+    {
+      "id": "5d1f0c2a-1b3e-4c5d-8e6f-000000000203",
+      "username": "aprenderjuntos",
+      "email": "contacto@aprenderjuntos.example.com",
+      "emailVerified": true,
+      "firstName": "Asociación Civil",
+      "lastName": "Aprender Juntos",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "DonaTrack2026", "temporary": false }],
+      "realmRoles": ["ENTIDAD"]
+    }
+  ]
+}
