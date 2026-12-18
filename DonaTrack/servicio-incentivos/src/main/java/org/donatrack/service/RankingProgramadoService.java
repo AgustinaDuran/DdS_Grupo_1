@@ -48,10 +48,12 @@ public class RankingProgramadoService {
 
         Map<String, Integer> misionesPorDonante = new HashMap<>();
         for (DonanteIncentivos donante : listaDonantes) {
-            misionesPorDonante.put(donante.GetNombreUsuario(), donante.CalcularMisionesCumplidasEn(periodo));
+            misionesPorDonante.put(donante.GetIdentificador(), donante.CalcularMisionesCumplidasEn(periodo));
         }
 
-        listaDonantes.sort((d1, d2) -> Integer.compare(misionesPorDonante.get(d2.GetNombreUsuario()), misionesPorDonante.get(d1.GetNombreUsuario())));
+        listaDonantes.sort((d1, d2) -> Integer.compare(
+                misionesPorDonante.get(d2.GetIdentificador()),
+                misionesPorDonante.get(d1.GetIdentificador())));
 
         RankingMensual rankingDelMes = new RankingMensual(periodo);
 
@@ -63,7 +65,7 @@ public class RankingProgramadoService {
         }
 
         log.info("Ranking {}: podio={}", periodo, listaDonantes.subList(0, limitePodio).stream()
-                .map(d -> d.GetNombreUsuario() + " (" + misionesPorDonante.get(d.GetNombreUsuario()) + " misiones)")
+                .map(d -> d.GetNombreUsuario() + " (" + misionesPorDonante.get(d.GetIdentificador()) + " misiones)")
                 .toList());
         return rankingRepository.save(rankingDelMes);
     }

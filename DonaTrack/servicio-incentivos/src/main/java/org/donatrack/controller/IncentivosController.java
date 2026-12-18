@@ -29,33 +29,33 @@ public class IncentivosController {
         this.rankingProgramadoService = rankingProgramadoService;
     }
 
-    //http://localhost:8080/api/incentivos/donantes/{nombreUsuario}/perfil-analitico
-    @GetMapping("/donantes/{nombreUsuario}/perfil-analitico")
-    public ResponseEntity<PerfilAnaliticoDTO> ObtenerPerfil(@PathVariable String nombreUsuario) {
-        return ResponseEntity.ok(this.analiticaService.ObtenerEstadisticasGenerales(nombreUsuario));
+    //http://localhost:8080/api/incentivos/donantes/{donanteId}/perfil-analitico
+    @GetMapping("/donantes/{donanteId}/perfil-analitico")
+    public ResponseEntity<PerfilAnaliticoDTO> ObtenerPerfil(@PathVariable Long donanteId) {
+        return ResponseEntity.ok(this.analiticaService.ObtenerEstadisticasGenerales(donanteId));
     }
 
-    //http://localhost:8080/api/incentivos/donantes/{nombreUsuario}/donaciones
-    @PostMapping("/donantes/{nombreUsuario}/donaciones")
+    //http://localhost:8080/api/incentivos/donantes/{donanteId}/donaciones
+    @PostMapping("/donantes/{donanteId}/donaciones")
     public ResponseEntity<String> RecibirNuevaDonacion(
-        @PathVariable String nombreUsuario,
+        @PathVariable Long donanteId,
         @RequestBody DonacionDTO nuevaDonacion) {
 
-        analiticaService.RegistrarDonacionDeUsuario(nombreUsuario, nuevaDonacion);
+        analiticaService.RegistrarDonacionDeUsuario(donanteId, nuevaDonacion);
 
         return ResponseEntity.status(HttpStatus.CREATED).body("Donación procesada en Incentivos con éxito");
     }
 
-    //http://localhost:8080/api/incentivos/donantes/{nombreUsuario}/misiones-progreso
-    @GetMapping("/donantes/{nombreUsuario}/misiones-progreso")
-    public ResponseEntity<List<MisionProgresoDTO>> ObtenerMisiones(@PathVariable String nombreUsuario) {
-        return ResponseEntity.ok(this.analiticaService.ObtenerProgresoMisiones(nombreUsuario));
+    //http://localhost:8080/api/incentivos/donantes/{donanteId}/misiones-progreso
+    @GetMapping("/donantes/{donanteId}/misiones-progreso")
+    public ResponseEntity<List<MisionProgresoDTO>> ObtenerMisiones(@PathVariable Long donanteId) {
+        return ResponseEntity.ok(this.analiticaService.ObtenerProgresoMisiones(donanteId));
     }
 
-    //http://localhost:8080/api/incentivos/donantes/{nombreUsuario}/vitrina
-    @GetMapping("/donantes/{nombreUsuario}/vitrina")
-    public ResponseEntity<List<InsigniaDTO>> ObtenerVitrina(@PathVariable String nombreUsuario) {
-        return ResponseEntity.ok(this.analiticaService.ObtenerInsignias(nombreUsuario));
+    //http://localhost:8080/api/incentivos/donantes/{donanteId}/vitrina
+    @GetMapping("/donantes/{donanteId}/vitrina")
+    public ResponseEntity<List<InsigniaDTO>> ObtenerVitrina(@PathVariable Long donanteId) {
+        return ResponseEntity.ok(this.analiticaService.ObtenerInsignias(donanteId));
     }
     //http://localhost:8080/api/incentivos/rankings/{periodo}/destacados  (periodo = yyyy-MM o "ultimo" para el mes anterior)
     @GetMapping("/rankings/{periodo}/destacados")

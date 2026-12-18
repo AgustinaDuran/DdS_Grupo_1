@@ -26,14 +26,14 @@ class DonanteSinActividadTest {
     @BeforeEach
     void preparar() {
         donantes = mock(DonanteRepository.class);
-        when(donantes.findById("Ana Pérez")).thenReturn(Optional.empty());
-        when(donantes.existsById("Ana Pérez")).thenReturn(false);
+        when(donantes.findById("42")).thenReturn(Optional.empty());
+        when(donantes.existsById("42")).thenReturn(false);
         service = new AnaliticaService(donantes, mock(RankingRepository.class), mock(AutomatizacionService.class));
     }
 
     @Test
     void elPerfilDeUnDonanteSinDonacionesEstaEnCero() {
-        PerfilAnaliticoDTO perfil = service.ObtenerEstadisticasGenerales("Ana Pérez");
+        PerfilAnaliticoDTO perfil = service.ObtenerEstadisticasGenerales(42L);
 
         assertThat(perfil.donaciones).isEmpty();
         assertThat(perfil.impactoAcumulado).isZero();
@@ -44,7 +44,7 @@ class DonanteSinActividadTest {
 
     @Test
     void muestraLasMisionesDelPrimerNivelSinProgreso() {
-        List<MisionProgresoDTO> misiones = service.ObtenerProgresoMisiones("Ana Pérez");
+        List<MisionProgresoDTO> misiones = service.ObtenerProgresoMisiones(42L);
 
         assertThat(misiones).isNotEmpty();
         assertThat(misiones).allSatisfy(mision -> assertThat(mision.progresoActual).isZero());
@@ -52,7 +52,7 @@ class DonanteSinActividadTest {
 
     @Test
     void laVitrinaEstaVaciaYNoSeGuardaNada() {
-        assertThat(service.ObtenerInsignias("Ana Pérez")).isEmpty();
+        assertThat(service.ObtenerInsignias(42L)).isEmpty();
         verify(donantes, never()).save(any());
     }
 }

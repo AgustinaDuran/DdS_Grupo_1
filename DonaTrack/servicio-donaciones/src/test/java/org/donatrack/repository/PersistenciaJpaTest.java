@@ -2,6 +2,8 @@ package org.donatrack.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.LocalDate;
+
 import org.donatrack.dominio.bien.BienEstado;
 import org.donatrack.dominio.bien.ItemBien;
 import org.donatrack.dominio.categoria.Categoria;
@@ -9,6 +11,11 @@ import org.donatrack.dominio.categoria.Subcategoria;
 import org.donatrack.dominio.contacto.Contacto;
 import org.donatrack.dominio.donacion.Donacion;
 import org.donatrack.dominio.donante.DonantePersona;
+import org.donatrack.dominio.entidadBeneficiaria.EntidadBeneficiaria;
+import org.donatrack.dominio.entidadBeneficiaria.TipoEntidadBeneficiaria;
+import org.donatrack.dominio.necesidades.NecesidadRecurrente;
+import org.donatrack.dominio.necesidades.Periodo;
+import org.donatrack.dominio.necesidades.TipoPeriodo;
 import org.donatrack.dominio.usuario.persona.Persona;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +27,9 @@ import jakarta.persistence.EntityManager;
 class PersistenciaJpaTest {
     @Autowired
     private EntityManager entityManager;
+
+    @Autowired
+    private NecesidadesRepository necesidadesRepository;
 
     @Test
     void persisteUnaDonacionConSusRelaciones() {
@@ -47,5 +57,31 @@ class PersistenciaJpaTest {
         assertThat(guardada.getDonante().getId()).isEqualTo(donante.getId());
         assertThat(guardada.getItemBienes()).hasSize(1);
         assertThat(guardada.getEstadoDonacion().getEstado().name()).isEqualTo("EN_DEPOSITO");
+    }
+
+    @Test
+    void persisteElProgresoYLaFechaDeReactivacionDeUnaNecesidadRecurrente() {
+        Categoria categoria = new Categoria("Alimentos");
+        Subcategoria subcategoria = new Subcategoria("Agua", categoria);
+        EntidadBeneficiaria entidad = new EntidadBeneficiaria(
+                TipoEntidadBeneficiaria.COMEDOR, "Calle 2", null);
+        entityManager.persist(categoria);
+        entityManager.persist(subcategoria);
+        entityManager.persist(entidad);
+
+        NecesidadRecurrente necesidad = new NecesidadRecurrente(
+                entidad, subcategoria, "Agua mensual", 2, true, new Periodo(TipoPeriodo.MES, 1));
+        entityManager.persist(necesidad);
+        necesidad.registrarEntrega(2, LocalDate.of(2026, 3, 31));
+        entityManager.flush();
+        entityManager.clear();
+
+        NecesidadRecurrente guardada = (NecesidadRecurrente) necesidadesRepository.findById(necesidad.getId())
+                .orElseThrow();
+        assertThat(guardada.isActiva()).isFalse();
+        assertThat(guardada.getCantidadSatisfecha()).isEqualTo(2);
+        assertThat(necesidadesRepository.buscarRecurrentesParaReactivar(LocalDate.of(2026, 4, 29))).isEmpty();
+        assertThat(necesidadesRepository.buscarRecurrentesParaReactivar(LocalDate.of(2026, 4, 30)))
+                .containsExactly(guardada);
     }
 }

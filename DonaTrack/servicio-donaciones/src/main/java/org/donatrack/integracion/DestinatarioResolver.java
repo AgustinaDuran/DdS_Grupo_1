@@ -15,8 +15,7 @@ import java.util.List;
 
 /**
  * Traduce entidades de dominio (donantes / entidades beneficiarias) a los datos de
- * destinatario que necesita el Servicio de Notificaciones, y deriva el nombre de usuario
- * que consume el Servicio de Incentivos.
+ * destinatario que necesita el Servicio de Notificaciones y el nombre visible para Incentivos.
  */
 @Component
 public class DestinatarioResolver {
@@ -40,9 +39,13 @@ public class DestinatarioResolver {
                 contactosDe(organizacion));
     }
 
-    /** Nombre de usuario usado como clave en el Servicio de Incentivos. */
+    /** Nombre visible del donante; la identidad se resuelve por su id interno. */
     public String nombreUsuarioDe(Donante donante) {
         return nombreDe(donante.getDatosUsuario());
+    }
+
+    public String identificadorDe(Donante donante) {
+        return donante.getId() == null ? null : donante.getId().toString();
     }
 
     private String nombreDe(DatosUsuario datos) {

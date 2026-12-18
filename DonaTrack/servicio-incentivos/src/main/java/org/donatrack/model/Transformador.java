@@ -12,7 +12,7 @@ public class Transformador extends CategoriaDonante {
 
         this.misiones = List.of(
             new MisionRacha("Completa donaciones durante X meses consecutivos", rachaOro, 12),
-            new MisionCompletitud("Donar a X categorías diferentes", completitudOro, 9),
+            new MisionCompletitud("Donar a X subcategorías diferentes", completitudOro, 9),
             new MisionHabilDonador("Realizar una donación que supere X cantidad de bienes", habilOro, 20),
             new MisionDonacionesExitosas("Realizar X donaciones exitosas", exitosasOro, 10)
         );

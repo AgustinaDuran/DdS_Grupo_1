@@ -29,4 +29,26 @@ class ShipmentServiceTest {
         assertThat(nuevo.getShipmentId()).isNotEqualTo(fallido.getShipmentId());
         assertThat(service.listar()).hasSize(2);
     }
+
+    @Test
+    void laMismaClaveIdempotenteNoDuplicaAunqueElEnvioYaHayaTerminado() {
+        Shipment primero = service.crear("1", "Calle Falsa 123", "solicitud-1");
+        primero.actualizarEstado(ShipmentStatus.FAILED, null, "Nadie respondió");
+
+        Shipment reintento = service.crear("1", "Calle Falsa 123", "solicitud-1");
+
+        assertThat(reintento.getShipmentId()).isEqualTo(primero.getShipmentId());
+        assertThat(service.listar()).hasSize(1);
+    }
+
+    @Test
+    void unaNuevaClavePermiteUnNuevoIntentoParaLaMismaDonacion() {
+        Shipment primero = service.crear("1", "Calle Falsa 123", "solicitud-1");
+        primero.actualizarEstado(ShipmentStatus.FAILED, null, "Nadie respondió");
+
+        Shipment nuevo = service.crear("1", "Calle Falsa 123", "solicitud-2");
+
+        assertThat(nuevo.getShipmentId()).isNotEqualTo(primero.getShipmentId());
+        assertThat(service.listar()).hasSize(2);
+    }
 }

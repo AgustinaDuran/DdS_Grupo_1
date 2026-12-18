@@ -24,7 +24,8 @@ class DonacionDTOTest {
               "subcategoria": "alimentos",
               "bienes": ["arroz", "fideos"],
               "organizacion": "Comedor Norte",
-              "fechaIngreso": "2026-06-05"
+              "fechaIngreso": "2026-06-05",
+              "donacionId": 42
             }
             """;
 
@@ -36,18 +37,20 @@ class DonacionDTOTest {
         assertThat(donacion.getBienes()).containsExactly("arroz", "fideos");
         assertThat(donacion.getOrganizacion()).isEqualTo("Comedor Norte");
         assertThat(donacion.getFechaIngreso()).isEqualTo(LocalDate.of(2026, 6, 5));
+        assertThat(donacion.getDonacionId()).isEqualTo(42L);
     }
 
     @Test
     void seSerializaConSusPropiedades() throws Exception {
         DonacionDTO donacion = DonacionDTO.desde(new DonacionRegistrada(
-                "ana", "alimentos", List.of("arroz"), "Comedor Norte", LocalDate.of(2026, 6, 5)));
+                "ana", "alimentos", List.of("arroz"), "Comedor Norte", LocalDate.of(2026, 6, 5), 42L));
 
         String json = mapper.writeValueAsString(donacion);
 
         assertThat(json).contains("\"nombreUsuario\":\"ana\"")
                 .contains("\"subcategoria\":\"alimentos\"")
                 .contains("\"organizacion\":\"Comedor Norte\"")
+                .contains("\"donacionId\":42")
                 .contains("arroz");
     }
 
@@ -64,6 +67,7 @@ class DonacionDTOTest {
         assertThat(dominio.GetBienes()).containsExactly("arroz", "fideos");
         assertThat(dominio.GetOrganizacion()).isEqualTo("Comedor Norte");
         assertThat(dominio.GetFechaIngreso()).isEqualTo(LocalDate.of(2026, 6, 5));
+        assertThat(dominio.GetDonacionId()).isEqualTo(42L);
         assertThat(dominio.GetCantidadBienes()).isEqualTo(2);
     }
 

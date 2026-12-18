@@ -101,6 +101,8 @@ La creación de donación debe incluir `subcategoriaId` dentro de `items`:
 
 El paso 26d envía automáticamente la entrega a Logística. Si se salta el 26a, la asignación responde `409` (`RANKING_NO_CALCULADO`) porque la donación todavía no tiene ranking.
 
+Al confirmarse una entrega, sus unidades se acumulan en las necesidades de esa entidad y subcategoría, por ID. Una necesidad se desactiva al alcanzar la cantidad solicitada. Si es recurrente, vuelve a activarse al cumplirse su frecuencia calendario desde la fecha de satisfacción.
+
 ### 4. Incentivos
 
 Carpeta `04 - Incentivos`:
@@ -157,7 +159,7 @@ Ejecutar al final la carpeta `07 - Casos negativos`:
 50. Donación inexistente (`404`).
     - 50a. Asignar otra vez una donación ya asignada (`409`).
     - 50b. Ranking de una donación inexistente (`404`).
-51. Donante de Incentivos inexistente.
+51. Donante de Incentivos sin actividad (estado inicial).
 52. Período de ranking inválido.
 53. Inicio de ruta sin ruta activa.
 54. Estado de entrega inexistente.

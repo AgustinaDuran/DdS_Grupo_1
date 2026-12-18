@@ -24,7 +24,7 @@ class IncentivosClientTest {
     @BeforeEach
     void iniciarServidor() throws IOException {
         servidor = HttpServer.create(new InetSocketAddress(0), 0);
-        servidor.createContext("/api/incentivos/donantes/ana/donaciones", this::recibir);
+        servidor.createContext("/api/incentivos/donantes/42/donaciones", this::recibir);
         servidor.setExecutor(Executors.newSingleThreadExecutor());
         servidor.start();
     }
@@ -38,11 +38,15 @@ class IncentivosClientTest {
     void enviaLaDonacionAlEndpointDeIncentivos() {
         IncentivosClient cliente = new IncentivosClient("http://localhost:" + servidor.getAddress().getPort());
 
-        cliente.registrarDonacion("ana", new RegistrarDonacionRequest(
-                "Arroz", List.of("Paquete"), null, java.time.LocalDate.of(2026, 8, 27)));
+        RegistrarDonacionRequest request = new RegistrarDonacionRequest(
+                "Arroz", List.of("Paquete"), null, java.time.LocalDate.of(2026, 8, 27), List.of(), 42L, 7);
+        request.setNombreUsuario("Ana Pérez");
+        cliente.registrarDonacion("42", request);
 
-        assertThat(ruta).isEqualTo("/api/incentivos/donantes/ana/donaciones");
-        assertThat(cuerpo).contains("Arroz").contains("Paquete").contains("2026").contains("8").contains("27");
+        assertThat(ruta).isEqualTo("/api/incentivos/donantes/42/donaciones");
+        assertThat(cuerpo).contains("Arroz").contains("Paquete").contains("2026").contains("8").contains("27")
+                .contains("\"donacionId\":42").contains("\"cantidadUnidades\":7")
+                .contains("\"nombreUsuario\":\"Ana Pérez\"");
     }
 
     private void recibir(HttpExchange intercambio) throws IOException {

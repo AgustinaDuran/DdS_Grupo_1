@@ -1,12 +1,40 @@
 package org.donatrack.integracion;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
+import org.donatrack.dominio.bien.BienEstado;
+import org.donatrack.dominio.bien.ItemBien;
+import org.donatrack.dominio.categoria.Categoria;
+import org.donatrack.dominio.categoria.Subcategoria;
+import org.donatrack.dominio.contacto.Contacto;
+import org.donatrack.dominio.donacion.Donacion;
+import org.donatrack.dominio.donacion.EstadoEnTraslado;
+import org.donatrack.dominio.donante.DonantePersona;
+import org.donatrack.dominio.entidadBeneficiaria.EntidadBeneficiaria;
+import org.donatrack.dominio.entidadBeneficiaria.TipoEntidadBeneficiaria;
+import org.donatrack.dominio.usuario.organizacion.Organizacion;
+import org.donatrack.dominio.usuario.persona.Persona;
+import org.donatrack.integracion.broker.BrokerLogistica;
 import org.donatrack.integracion.dto.EntregaResponse;
+import org.donatrack.integracion.dto.RegistrarDonacionRequest;
+import org.donatrack.repository.DonacionesRepository;
+import org.donatrack.service.NecesidadesService;
+import org.donatrack.integracion.IncentivosClient;
+import org.donatrack.integracion.NotificacionesClient;
+import org.donatrack.integracion.DestinatarioResolver;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 /**
  * Una donación puede tener varias entregas en Logística (replanificación tras una entrega no
@@ -17,7 +45,35 @@ import org.junit.jupiter.api.Test;
 class LogisticaPollingSchedulerTest {
 
     private final LogisticaPollingScheduler scheduler =
-            new LogisticaPollingScheduler(null, null, null, null, null);
+            new LogisticaPollingScheduler(null, null, null, null, null, null, null);
+
+    @Test
+    void registraEnIncentivosLaOrganizacionAlConfirmarseLaEntrega() {
+        DonacionesRepository donaciones = mock(DonacionesRepository.class);
+        IncentivosClient incentivos = mock(IncentivosClient.class);
+        NecesidadesService necesidades = mock(NecesidadesService.class);
+        Donacion donacion = donacionEnTraslado();
+        when(donaciones.findById(42L)).thenReturn(Optional.of(donacion));
+        LogisticaPollingScheduler procesador = new LogisticaPollingScheduler(
+                mock(BrokerLogistica.class),
+                donaciones,
+                mock(NotificacionesClient.class),
+                incentivos,
+                new DestinatarioResolver(),
+                mock(TransactionTemplate.class),
+                necesidades);
+        EntregaResponse entrega = entrega("1", "42", "ENTREGADA");
+
+        procesador.procesarEntrega(entrega);
+
+        ArgumentCaptor<RegistrarDonacionRequest> request = ArgumentCaptor.forClass(RegistrarDonacionRequest.class);
+        verify(incentivos).registrarDonacion(eq("7"), request.capture());
+        assertThat(request.getValue().getNombreUsuario()).isEqualTo("Ana Perez");
+        assertThat(request.getValue().getOrganizacion()).isEqualTo("Comedor Norte");
+        assertThat(request.getValue().getDonacionId()).isEqualTo(42L);
+        assertThat(request.getValue().getCantidadUnidades()).isEqualTo(2);
+        verify(necesidades).registrarEntregaConfirmada(eq(9L), eq(12L), eq(2), any(LocalDate.class));
+    }
 
     @Test
     void seQuedaConLaEntregaMasRecienteDeCadaDonacion() {
@@ -98,5 +154,24 @@ class LogisticaPollingSchedulerTest {
         entrega.setDonacionId(donacionId);
         entrega.setEstado(estado);
         return entrega;
+    }
+
+    private Donacion donacionEnTraslado() {
+        Categoria categoria = new Categoria("Alimentos");
+        Subcategoria subcategoria = new Subcategoria("Secos", categoria);
+        subcategoria.setId(12L);
+        BienEstado bien = new BienEstado("Arroz", "Arroz", subcategoria, true);
+        Persona persona = new Persona("Ana", "Perez", 30, "12345678", "F", "Calle 1",
+                new Contacto("MAIL", "ana@example.com"));
+        DonantePersona donante = new DonantePersona(persona);
+        donante.setId(7L);
+        EntidadBeneficiaria entidad = new EntidadBeneficiaria(
+                TipoEntidadBeneficiaria.COMEDOR, "Calle 2", new Organizacion("Comedor Norte", "30-12345678-9"));
+        entidad.setId(9L);
+        Donacion donacion = new Donacion(donante, new ItemBien(bien, 2), subcategoria);
+        donacion.setId(42L);
+        donacion.setEntidadAEntregar(entidad);
+        donacion.setEstadoDonacion(new EstadoEnTraslado());
+        return donacion;
     }
 }

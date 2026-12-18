@@ -168,7 +168,7 @@ Destino tras el login para cada caso y que el email salga de la sesión.
 Facundo…", "No se pudo cargar el historial de aportes", misiones e insignias sin cargar).
 
 **Causa:** el Servicio de Incentivos guarda a un donante recién cuando Donaciones le informa su **primera
-donación** (`POST /api/incentivos/donantes/{nombre}/donaciones`). Antes de eso, perfil, misiones y vitrina
+donación** (`POST /api/incentivos/donantes/{donanteId}/donaciones`). Antes de eso, perfil, misiones y vitrina
 respondían 404 (`DonanteNoEncontradoException`), y el front mostraba cualquier falla como error.
 
 **Idea clave para la defensa:** "donante sin actividad" no es lo mismo que "recurso inexistente". Un donante

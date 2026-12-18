@@ -50,8 +50,16 @@ public class LogisticaController {
 
     // Webhook/Callback público para que el servicio externo devuelva el diseño de mapas óptimo
     @PostMapping("/rutas")
-    public ResponseEntity<String> recibirCallbackPlanificador(@RequestBody List<RutaReparto> rutas) {
-        logisticaService.procesarCallbackPlanificador(rutas);
+    public ResponseEntity<String> recibirCallbackPlanificador(
+            @RequestBody List<RutaReparto> rutas,
+            @RequestParam(required = false) String planificacionId) {
+        boolean procesado = logisticaService.procesarCallbackPlanificador(rutas, planificacionId);
+        if (!procesado) {
+            return ResponseEntity.ok("Callback ignorado: el lote ya fue procesado o venció.");
+        }
+        if (rutas == null || rutas.isEmpty()) {
+            return ResponseEntity.ok("Planificación rechazada; el lote quedó disponible para reintento.");
+        }
         return ResponseEntity.status(HttpStatus.CREATED).body("Rutas procesadas y asignadas exitosamente.");
     }
 

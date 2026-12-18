@@ -27,7 +27,7 @@ class BrokerLogisticaTest {
         ProveedorFalso propia = new ProveedorFalso("propia", false);
         ProveedorFalso alternativa = new ProveedorFalso("alternativa", false);
 
-        new BrokerLogistica(List.of(propia, alternativa), registry).registrarEntregas(request);
+        assertThat(new BrokerLogistica(List.of(propia, alternativa), registry).registrarEntregas(request)).isTrue();
 
         assertThat(propia.registrados).containsExactly(request);
         assertThat(alternativa.registrados).isEmpty();
@@ -38,7 +38,7 @@ class BrokerLogisticaTest {
         ProveedorFalso propia = new ProveedorFalso("propia", true);
         ProveedorFalso alternativa = new ProveedorFalso("alternativa", false);
 
-        new BrokerLogistica(List.of(propia, alternativa), registry).registrarEntregas(request);
+        assertThat(new BrokerLogistica(List.of(propia, alternativa), registry).registrarEntregas(request)).isTrue();
 
         assertThat(alternativa.registrados).containsExactly(request);
     }
@@ -48,7 +48,7 @@ class BrokerLogisticaTest {
         BrokerLogistica broker = new BrokerLogistica(List.of(
                 new ProveedorFalso("propia", true), new ProveedorFalso("alternativa", false)), registry);
 
-        broker.registrarEntregas(request);
+        assertThat(broker.registrarEntregas(request)).isTrue();
 
         assertThat(registros("propia", "error")).isEqualTo(1);
         assertThat(registros("alternativa", "ok")).isEqualTo(1);
@@ -60,7 +60,7 @@ class BrokerLogisticaTest {
         BrokerLogistica broker = new BrokerLogistica(List.of(
                 new ProveedorFalso("propia", true), new ProveedorFalso("alternativa", true)), registry);
 
-        broker.registrarEntregas(request);
+        assertThat(broker.registrarEntregas(request)).isFalse();
 
         assertThat(registry.get("donatrack.logistica.sin_proveedor").counter().count()).isEqualTo(1);
     }
@@ -76,7 +76,7 @@ class BrokerLogisticaTest {
         BrokerLogistica broker = new BrokerLogistica(List.of(
                 new ProveedorFalso("propia", true), new ProveedorFalso("alternativa", true)), registry);
 
-        broker.registrarEntregas(request);
+        assertThat(broker.registrarEntregas(request)).isFalse();
     }
 
     @Test

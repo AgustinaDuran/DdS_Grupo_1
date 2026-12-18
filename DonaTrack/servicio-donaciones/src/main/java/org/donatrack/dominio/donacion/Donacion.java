@@ -2,12 +2,18 @@ package org.donatrack.dominio.donacion;
 
 import org.donatrack.dominio.categoria.Subcategoria;
 import org.donatrack.dominio.bien.ItemBien;
+import org.donatrack.dominio.bien.Bien;
+import org.donatrack.dominio.bien.BienEstado;
+import org.donatrack.dominio.bien.BienMediblePerecedero;
 import org.donatrack.dominio.donante.Donante;
 import org.donatrack.dominio.entidadBeneficiaria.EntidadBeneficiaria;
 import jakarta.persistence.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 
 @Entity
@@ -63,7 +69,7 @@ public class Donacion {
         this.itemBienes = new ArrayList<>();
         this.itemBienes.add(itemBien);
         this.subcategoria = subcategoria;
-        estadoDonacion = new EstadoEnDeposito();
+        setEstadoDonacion(new EstadoEnDeposito());
         fechaIngreso = LocalDateTime.now();
     }
 
@@ -170,28 +176,51 @@ public class Donacion {
     }
 
     public List<Donacion> segmentarDonacion() {
-        List<Donacion> donacionesSegmentadas = new ArrayList<>();
-        List<ItemBien> bienesDonacion = this.itemBienes;
+        return segmentarItems(donante, itemBienes);
+    }
 
-        for (ItemBien itemBien : bienesDonacion) {
-            Subcategoria subcategoriaBien = itemBien.getBien().getSubcategoria();
-            Donacion donacionDeSubcategoria = this.donacionDeSubcategoria(donacionesSegmentadas, subcategoriaBien);
+    static List<Donacion> segmentarItems(Donante donante, List<ItemBien> itemBienes) {
+        Map<CriterioSegmentacion, Donacion> donacionesPorCriterio = new LinkedHashMap<>();
 
-            if (donacionesSegmentadas.isEmpty() || donacionDeSubcategoria == null) {
-                Donacion donacionNueva = new Donacion(donante, itemBien, subcategoriaBien);
-                donacionesSegmentadas.add(donacionNueva);
+        for (ItemBien itemBien : itemBienes) {
+            Bien bien = itemBien.getBien();
+            Subcategoria subcategoria = bien.getSubcategoria();
+            Object claveSubcategoria = subcategoria == null || subcategoria.getId() == null
+                    ? subcategoria
+                    : subcategoria.getId();
+            CriterioSegmentacion criterio = new CriterioSegmentacion(
+                    claveSubcategoria,
+                    vencimientoDe(bien),
+                    estadoUsoDe(bien));
+            Donacion donacion = donacionesPorCriterio.get(criterio);
+
+            if (donacion == null) {
+                donacion = new Donacion(donante, itemBien, subcategoria);
+                donacionesPorCriterio.put(criterio, donacion);
             } else {
-                donacionDeSubcategoria.agregarItemBien(itemBien);
+                donacion.agregarItemBien(itemBien);
             }
         }
 
-        return donacionesSegmentadas;
+        return new ArrayList<>(donacionesPorCriterio.values());
     }
 
-    private Donacion donacionDeSubcategoria(List<Donacion> donaciones, Subcategoria subcategoria) {
-        return donaciones.stream()
-                .filter(d -> d.getItemBienes().stream().anyMatch(b -> b.getBien().getSubcategoria() == subcategoria))
-                .findFirst()
-                .orElse(null);
+    private static LocalDate vencimientoDe(Bien bien) {
+        return bien instanceof BienMediblePerecedero perecedero
+                ? perecedero.getFechaVencimiento()
+                : null;
     }
+
+    private static Boolean estadoUsoDe(Bien bien) {
+        return bien instanceof BienEstado bienEstado
+                ? bienEstado.getEstadoUso()
+                : null;
+    }
+
+    private record CriterioSegmentacion(
+            Object subcategoria,
+            LocalDate fechaVencimiento,
+            Boolean estadoUso) {
+    }
+
 }

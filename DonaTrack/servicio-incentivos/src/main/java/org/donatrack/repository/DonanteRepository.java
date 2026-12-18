@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 public interface DonanteRepository extends CrudRepository<DonanteIncentivos, String> {
 
     //cant usuario cn mas donaciones
-        @Query("SELECT COUNT(d) FROM DonanteIncentivos d WHERE d.totalDonaciones > " + "(SELECT du.totalDonaciones FROM DonanteIncentivos du WHERE du.nombreUsuario = :nombreUsuario)")
-    Long countDonantesConMasDonaciones(@Param("nombreUsuario") String nombreUsuario);
+    @Query("SELECT COUNT(d) FROM DonanteIncentivos d WHERE d.totalDonaciones > "
+            + "(SELECT du.totalDonaciones FROM DonanteIncentivos du WHERE du.identificador = :donanteId)")
+    Long countDonantesConMasDonaciones(@Param("donanteId") String donanteId);
 }

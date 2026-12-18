@@ -4,6 +4,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -21,6 +22,7 @@ import org.donatrack.dominio.categoria.Categoria;
 import org.donatrack.dominio.categoria.Subcategoria;
 import org.donatrack.dominio.contacto.Contacto;
 import org.donatrack.dominio.donacion.Donacion;
+import org.donatrack.dominio.donacion.EstadoEnTraslado;
 import org.donatrack.dominio.donacion.TipoEstado;
 import org.donatrack.dominio.donante.DonantePersona;
 import org.donatrack.dominio.entidadBeneficiaria.EntidadBeneficiaria;
@@ -30,7 +32,7 @@ import org.donatrack.dominio.usuario.persona.Persona;
 import org.donatrack.integracion.DestinatarioResolver;
 import org.donatrack.integracion.IncentivosClient;
 import org.donatrack.integracion.NotificacionesClient;
-import org.donatrack.integracion.broker.BrokerLogistica;
+import org.donatrack.integracion.broker.LogisticaReintentoService;
 import org.donatrack.repository.DonacionesCompletasRepository;
 import org.donatrack.repository.DonacionesRepository;
 import org.donatrack.repository.EntidadesBeneficiariasRepository;
@@ -61,8 +63,9 @@ class AsignarDonacionTest {
     @Autowired private EntidadesBeneficiariasRepository entidadesRepository;
     @Autowired private ResultadoAsignacionRepository resultadosRepository;
 
-    private BrokerLogistica brokerLogistica;
+    private LogisticaReintentoService logisticaReintentoService;
     private DonacionesService service;
+    private NecesidadesService necesidadesService;
 
     private EntidadBeneficiaria sugerida;
     private EntidadBeneficiaria noSugerida;
@@ -70,11 +73,13 @@ class AsignarDonacionTest {
 
     @BeforeEach
     void preparar() {
-        brokerLogistica = mock(BrokerLogistica.class);
+        logisticaReintentoService = mock(LogisticaReintentoService.class);
+        necesidadesService = mock(NecesidadesService.class);
         service = new DonacionesService(donacionesRepository, donacionesCompletasRepository,
                 mock(DonantesService.class), new EntidadesBeneficiariasService(entidadesRepository),
                 mock(BienesService.class), mock(NotificacionesClient.class), mock(IncentivosClient.class),
-                brokerLogistica, mock(DestinatarioResolver.class), resultadosRepository, new SimpleMeterRegistry());
+                logisticaReintentoService, mock(DestinatarioResolver.class),
+                resultadosRepository, new SimpleMeterRegistry(), necesidadesService);
 
         Categoria categoria = new Categoria("Mobiliario");
         Subcategoria subcategoria = new Subcategoria("Sillas", categoria);
@@ -105,10 +110,13 @@ class AsignarDonacionTest {
         reiniciarContexto();
 
         Donacion guardada = donacionesRepository.findById(donacion.getId()).orElseThrow();
-        assertThat(guardada.getEstadoDonacion().getEstado()).isEqualTo(TipoEstado.ASIGNACION_REALIZADA);
+        assertThat(guardada.getEstadoDonacion().getEstado()).isEqualTo(TipoEstado.LISTA_PARA_ENTREGAR);
+        assertThat(guardada.getHistorialEstados())
+                .extracting(estado -> estado.getEstado())
+                .contains(TipoEstado.ASIGNACION_REALIZADA, TipoEstado.LISTA_PARA_ENTREGAR);
         assertThat(guardada.getEntidadAEntregar().getId()).isEqualTo(sugerida.getId());
         assertThat(resultadosRepository.findByDonacionId(donacion.getId())).isEmpty();
-        verify(brokerLogistica).registrarEntregas(any());
+        verify(logisticaReintentoService).registrar(any());
     }
 
     // Trazabilidad y auditoría (Entrega 2): cada cambio de estado deja una línea "Donación <id>: <anterior> -> <nuevo>"
@@ -123,6 +131,7 @@ class AsignarDonacionTest {
         // Se compara sin la "ó" de "Donación": la consola de Windows puede no usar UTF-8 y mostrarla como "?".
         assertThat(salida.getOut())
                 .contains(" " + donacion.getId() + ": EN_DEPOSITO -> ASIGNACION_REALIZADA")
+                .contains(" " + donacion.getId() + ": ASIGNACION_REALIZADA -> LISTA_PARA_ENTREGAR")
                 .contains(" " + donacion.getId() + ": destino final confirmado -> entidad " + sugerida.getId());
     }
 
@@ -136,7 +145,7 @@ class AsignarDonacionTest {
                 .isInstanceOf(TransicionEstadoInvalidaException.class);
         assertThat(salida.getOut())
                 .contains(" " + donacion.getId() + ": transici")
-                .contains(" ASIGNACION_REALIZADA -> ASIGNACION_REALIZADA")
+                .contains(" LISTA_PARA_ENTREGAR -> ASIGNACION_REALIZADA")
                 .contains("WARN");
     }
 
@@ -146,7 +155,7 @@ class AsignarDonacionTest {
 
         assertThatThrownBy(() -> service.actualizarDonacion(donacion.getId(), asignarA(noSugerida.getId())))
                 .isInstanceOf(EntidadFueraDelRankingException.class);
-        verify(brokerLogistica, never()).registrarEntregas(any());
+        verify(logisticaReintentoService, never()).registrar(any());
     }
 
     @Test
@@ -192,6 +201,23 @@ class AsignarDonacionTest {
         assertThat(donacionesRepository.findById(donacion.getId()).orElseThrow().getEstadoDonacion().getEstado())
                 .isEqualTo(TipoEstado.VENCIDA);
         assertThat(resultadosRepository.findByDonacionId(donacion.getId())).isEmpty();
+    }
+
+    @Test
+    void alConfirmarLaEntregaManualActualizaElProgresoDeLaNecesidad() {
+        Donacion enTraslado = donacionesRepository.findById(donacion.getId()).orElseThrow();
+        EntidadBeneficiaria entidadEnContexto = entidadesRepository.findById(sugerida.getId()).orElseThrow();
+        enTraslado.setEntidadAEntregar(entidadEnContexto);
+        enTraslado.setEstadoDonacion(new EstadoEnTraslado());
+        donacionesRepository.saveAndFlush(enTraslado);
+        reiniciarContexto();
+
+        ActualizarDonacionDTO entregar = new ActualizarDonacionDTO();
+        entregar.setTipoEstado(TipoEstado.ENTREGADA);
+        service.actualizarDonacion(donacion.getId(), entregar);
+
+        verify(necesidadesService).registrarEntregaConfirmada(
+        eq(sugerida.getId()), eq(donacion.getSubcategoria().getId()), eq(6), any(java.time.LocalDate.class));
     }
 
     // Simula dos administradores: los dos leen la donación en la versión 0; el primero guarda

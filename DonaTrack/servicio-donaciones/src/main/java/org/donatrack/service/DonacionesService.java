@@ -13,7 +13,7 @@ import org.donatrack.dominio.donacion.*;
 import org.donatrack.dominio.entidadBeneficiaria.*;
 import org.donatrack.integracion.DestinatarioResolver;
 import org.donatrack.integracion.IncentivosClient;
-import org.donatrack.integracion.broker.BrokerLogistica;
+import org.donatrack.integracion.broker.LogisticaReintentoService;
 import org.donatrack.integracion.NotificacionesClient;
 import org.donatrack.integracion.dto.DepositoRequest;
 import org.donatrack.integracion.dto.EntregaRequest;
@@ -41,18 +41,19 @@ public class DonacionesService {
 
     private final NotificacionesClient notificacionesClient;
     private final IncentivosClient incentivosClient;
-    private final BrokerLogistica brokerLogistica;
+    private final LogisticaReintentoService logisticaReintentoService;
     private final DestinatarioResolver destinatarioResolver;
     private final MeterRegistry meterRegistry;
+    private final NecesidadesService necesidadesService;
 
     public DonacionesService(DonacionesRepository donacionesRepository,
                              DonacionesCompletasRepository donacionesCompletasRepository,
                              DonantesService donantesService,
                              EntidadesBeneficiariasService entidadesBeneficiariasService, BienesService bienesService,
                              NotificacionesClient notificacionesClient, IncentivosClient incentivosClient,
-                             BrokerLogistica brokerLogistica, DestinatarioResolver destinatarioResolver,
+                             LogisticaReintentoService logisticaReintentoService, DestinatarioResolver destinatarioResolver,
                              ResultadoAsignacionRepository resultadosRepository,
-                             MeterRegistry meterRegistry) {
+                             MeterRegistry meterRegistry, NecesidadesService necesidadesService) {
         this.donacionesRepository = donacionesRepository;
         this.donacionesCompletasRepository = donacionesCompletasRepository;
         this.donantesService = donantesService;
@@ -60,10 +61,11 @@ public class DonacionesService {
         this.bienesService = bienesService;
         this.notificacionesClient = notificacionesClient;
         this.incentivosClient = incentivosClient;
-        this.brokerLogistica = brokerLogistica;
+        this.logisticaReintentoService = logisticaReintentoService;
         this.destinatarioResolver = destinatarioResolver;
         this.resultadosRepository = resultadosRepository;
         this.meterRegistry = meterRegistry;
+        this.necesidadesService = necesidadesService;
     }
 
     public List<Donacion> obtenerDonaciones(FiltrosDonacionDTO filtrosDonacionDTO) {
@@ -106,10 +108,9 @@ public class DonacionesService {
 
         this.donantesService.guardarDonante(donante);
 
-        // Avisar a Incentivos que el donante donó (impacta en el progreso de misiones).
-        String nombreUsuario = destinatarioResolver.nombreUsuarioDe(donante);
         for (Donacion donacion : donacionesSegmentadas) {
-            incentivosClient.registrarDonacion(nombreUsuario, construirRegistroIncentivos(donacion));
+            incentivosClient.registrarDonacion(
+                    destinatarioResolver.identificadorDe(donante), construirRegistroIncentivos(donacion));
         }
         return donacionesSegmentadas;
     }
@@ -164,6 +165,7 @@ public class DonacionesService {
                 resultadosRepository.delete(resultado);
                 notificarAsignacion(donacion, entidad);
                 enviarEntregaALogistica(donacion, entidad);
+                donacion.siguiente();
                 break;
             case LISTA_PARA_ENTREGAR:
                 donacion.siguiente();
@@ -175,6 +177,11 @@ public class DonacionesService {
                 break;
             case ENTREGADA:
                 donacion.siguiente();
+                necesidadesService.registrarEntregaConfirmada(
+                        donacion.getEntidadAEntregar() != null ? donacion.getEntidadAEntregar().getId() : null,
+                        donacion.getSubcategoria() != null ? donacion.getSubcategoria().getId() : null,
+                        donacion.getCantidadTotal(),
+                        donacion.getEstadoDonacion().getDate().toLocalDate());
                 break;
             case ENTREGA_FALLIDA:
                 donacion.falloEnEstado(datosActualizacion.getJustificacionEntregaFallida());
@@ -191,10 +198,19 @@ public class DonacionesService {
         }
 
         // Sólo llega acá si la transición fue válida (las inválidas lanzan excepción antes).
-        meterRegistry.counter("donatrack.donaciones.transiciones", "estado", nuevoEstado.name()).increment();
-
-        // Trazabilidad y auditoría de estados (Entrega 2). El dashboard de logs filtra por este formato.
-        log.info("Donación {}: {} -> {}", donacion.getId(), anterior, donacion.getEstadoDonacion().getEstado());
+        if (nuevoEstado == TipoEstado.ASIGNACION_REALIZADA) {
+            meterRegistry.counter("donatrack.donaciones.transiciones", "estado",
+                    TipoEstado.ASIGNACION_REALIZADA.name()).increment();
+            meterRegistry.counter("donatrack.donaciones.transiciones", "estado",
+                    TipoEstado.LISTA_PARA_ENTREGAR.name()).increment();
+            log.info("Donación {}: {} -> {}", donacion.getId(), anterior, TipoEstado.ASIGNACION_REALIZADA);
+            log.info("Donación {}: {} -> {}", donacion.getId(),
+                    TipoEstado.ASIGNACION_REALIZADA, donacion.getEstadoDonacion().getEstado());
+        } else {
+            meterRegistry.counter("donatrack.donaciones.transiciones", "estado", nuevoEstado.name()).increment();
+            // Trazabilidad y auditoría de estados (Entrega 2). El dashboard de logs filtra por este formato.
+            log.info("Donación {}: {} -> {}", donacion.getId(), anterior, donacion.getEstadoDonacion().getEstado());
+        }
 
         return donacion;
     }
@@ -210,7 +226,7 @@ public class DonacionesService {
     private void enviarEntregaALogistica(Donacion donacion, EntidadBeneficiaria entidad) {
         // Donaciones deja disponible la info de la entrega; Logística nunca llama a donaciones.
         EntregaRequest entrega = new EntregaRequest(String.valueOf(donacion.getId()), entidad.getDireccion());
-        brokerLogistica.registrarEntregas(new DepositoRequest(List.of(entrega)));
+        logisticaReintentoService.registrar(new DepositoRequest(List.of(entrega)));
     }
 
     private RegistrarDonacionRequest construirRegistroIncentivos(Donacion donacion) {
@@ -218,12 +234,16 @@ public class DonacionesService {
         List<String> bienes = donacion.getItemBienes().stream()
                 .map(item -> item.getBien().getNombre())
                 .toList();
-        return new RegistrarDonacionRequest(
+        RegistrarDonacionRequest request = new RegistrarDonacionRequest(
                 subcategoria,
                 bienes,
                 null,
                 donacion.getFechaIngreso() != null ? donacion.getFechaIngreso().toLocalDate() : null,
-                destinatarioResolver.paraDonante(donacion.getDonante(), "").getContactos());
+                destinatarioResolver.paraDonante(donacion.getDonante(), "").getContactos(),
+                donacion.getId(),
+                donacion.getCantidadTotal());
+        request.setNombreUsuario(destinatarioResolver.nombreUsuarioDe(donacion.getDonante()));
+        return request;
     }
 
     // Tag "categoria": las categorías las carga un administrador y son pocas, así que la cantidad

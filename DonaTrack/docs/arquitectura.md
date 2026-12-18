@@ -46,7 +46,7 @@ No se partió más fino (por ejemplo, un servicio para categorías y otro para b
 Se usan tres mecanismos, elegidos según lo que necesita cada interacción.
 
 ### 3.1 HTTP/REST síncrono
-**Dónde:** Donaciones → Incentivos (informar una donación) y Donaciones → Logística (registrar y consultar entregas).
+**Dónde:** Donaciones → Incentivos (registrar la donación y completar la organización cuando Logística confirma su entrega) y Donaciones → Logística (registrar y consultar entregas).
 
 **Por qué:** son pedidos puntuales en los que Donaciones necesita saber si el otro lado aceptó la operación (por ejemplo, el broker de logística pasa al siguiente proveedor si el primero falla). REST es simple, se prueba fácil con Postman y está documentado con OpenAPI/Swagger en cada servicio.
 
@@ -76,7 +76,13 @@ Se usan tres mecanismos, elegidos según lo que necesita cada interacción.
 
 **Callback: el optimizador externo responde a Logística.** La planificación de rutas puede tardar, así que Logística envía la solicitud y el optimizador devuelve el resultado a un endpoint público de Logística (`POST /api/logistica/rutas`). Esto evita mantener una conexión abierta esperando y es el contrato que propone el proveedor externo.
 
+Cada solicitud identifica su lote con un `planificacionId` incluido en la URL de callback. Logística reserva atómicamente hasta 100 entregas, evita volver a enviarlas mientras espera la respuesta y libera las que no fueron asignadas. Si el optimizador rechaza la solicitud, devuelve un callback vacío o no responde dentro del timeout configurable (`LOGISTICA_PLANIFICACION_TIMEOUT_MS`, 30 minutos por defecto), las entregas vuelven a estar disponibles para reintento. La revisión de vencimientos corre cada minuto por defecto (`LOGISTICA_PLANIFICACION_LIMPIEZA_INTERVALO_MS`).
+
 **Webhook saliente: Incentivos → Make.** Para publicar logros en redes se usa un webhook de Make, en vez de integrar cada red social. Es accesorio, con timeouts cortos (2 s / 3 s) y errores tolerados, para que nunca frene el flujo principal.
+
+### 3.4 Autenticación centralizada
+
+Keycloak centraliza el inicio de sesión mediante OpenID Connect. El front usa Authorization Code Flow con PKCE y conserva los tokens en su sesión de servidor; las APIs reciben el access token como bearer y validan su firma contra Keycloak antes de autorizar por rol. La configuración y los flujos de ingreso están documentados en [ingreso-sso-google.md](./ingreso-sso-google.md).
 
 ---
 
@@ -88,12 +94,13 @@ Donaciones no habla directamente con un proveedor de logística sino con un **br
 - un adapter para el proveedor externo, que tiene otra API (rutas, nombres de campos y estados en inglés) y traduce en ambos sentidos.
 
 Al registrar entregas, el broker hace **failover**: prueba los proveedores en orden y se queda con el primero que responde. Al consultar, pregunta a todos, porque por el failover una entrega pudo haber quedado en cualquiera.
+Si ninguno responde, Donaciones guarda la solicitud en una cola persistente y la reintenta automáticamente: comienza al minuto y aumenta la espera progresivamente hasta un máximo de una hora. Un reintento exitoso elimina la solicitud de la cola.
 
 ### Justificación
 - **Disponibilidad:** si nuestro servicio de logística (desplegado en un hosting aparte) no está disponible, las donaciones igual pueden despacharse por el proveedor alternativo.
 - **Aislar el modelo propio de APIs ajenas (Adapter):** el resto de Donaciones trabaja siempre con sus propios DTOs. Los formatos de cada proveedor quedan encerrados en su adapter.
 - **Extensibilidad:** sumar un proveedor nuevo es agregar una clase que implemente la interfaz. El broker y el resto del servicio no cambian (principio abierto/cerrado). Spring inyecta automáticamente todos los adapters disponibles en el orden indicado.
-- **Reintentos seguros:** el proveedor externo no crea un envío duplicado si recibe dos veces la misma donación (por ejemplo, tras un timeout en el que el envío sí había llegado).
+- **Reintentos seguros:** cada entrega conserva una clave idempotente en sus reintentos. Los proveedores reconocen la misma solicitud aunque el primer intento haya sido aceptado y su respuesta se haya perdido; una nueva asignación genera otra clave.
 
 ---
 
@@ -145,7 +152,7 @@ El modelo relacional parte normalizado, pero en los puntos donde una lectura fre
 | Servicio | Dato duplicado | Lectura que optimiza |
 |---|---|---|
 | Donaciones | `donaciones_segmentadas.estado_actual_id` apunta al estado vigente, que también está en `donacion_historial_estados`. | Conocer el estado vigente de una donación con un solo join, sin buscar el último registro de su historial. Se lee en casi todas las operaciones: armar el depósito para la asignación nocturna (donaciones *En depósito*), filtrar las donaciones del donante por estado, devolver cada donación por la API y comparar contra Logística en el polling. |
-| Incentivos | `donaciones_registradas` guarda una copia de cada donación (usuario, subcategoría, organización, fecha) y sus bienes en `donacion_registrada_bienes`, como texto y sin claves foráneas. | Calcular el progreso de las misiones (racha, completitud, hábil donador) con consultas locales, sin llamar a Donaciones ni leer sus tablas. |
+| Incentivos | `donaciones_registradas` guarda una copia de cada donación (id de origen, usuario, subcategoría, organización, fecha) y sus bienes en `donacion_registrada_bienes`, como texto y sin claves foráneas. El id permite completar la organización al confirmarse la entrega sin duplicar la actividad. | Calcular el progreso de las misiones (racha, completitud, hábil donador) con consultas locales, sin llamar a Donaciones ni leer sus tablas. |
 | Incentivos | `donaciones_registradas.cantidad_bienes` (cuántos bienes tiene la donación) y `donaciones_registradas.periodo` (mes, `yyyy-MM`). | Sumar bienes y agrupar por mes (racha, comparación mensual, evolución por período) sin cargar `donacion_registrada_bienes` ni calcular el mes de cada fecha. |
 | Incentivos | `donantes_incentivos.total_donaciones` y `donantes_incentivos.impacto_acumulado` (total de bienes donados): contadores del donante. | Calcular la posición en el ranking de donantes activos con una comparación de columnas en la base, en lugar de contar las donaciones de cada donante. También dan las métricas del perfil sin recorrer el historial. |
 | Incentivos | `donantes_incentivos.nombre_categoria_actual` guarda la categoría del donante. | Mostrar la categoría junto al nombre de usuario sin volver a evaluar todas las misiones cumplidas. |
@@ -213,6 +220,7 @@ Más allá de cada decisión puntual, se siguieron los mismos criterios en todo 
 | Spring Data MongoDB | Persistencia de Logística | ODM: mapea camiones y entregas a documentos con subdocumentos embebidos y referencias. |
 | MongoDB 7 | Base de datos documental | Logística se lee por agregados (camión + ruta, entrega + historial). |
 | RabbitMQ | Mensajería | Broker liviano con colas durables y dead-letter listos para usar. Integración nativa con Spring AMQP. |
+| Keycloak | Identidad y autenticación | SSO con OpenID Connect; emite JWT que las APIs validan para autenticar y autorizar solicitudes. |
 | springdoc-openapi | Documentación de APIs | Swagger generado desde el código, siempre sincronizado con los endpoints. |
 | Docker / Docker Compose | Ejecución y despliegue | Entorno reproducible y despliegue por imágenes. |
 | Brevo / Make | Servicios externos | Envío de mails y publicación en redes sin implementar esa infraestructura. |
@@ -221,6 +229,5 @@ Más allá de cada decisión puntual, se siguieron los mismos criterios en todo 
 
 ## 10. Pendientes y limitaciones conocidas
 
-- **Autenticación:** existe el módulo servicio-autenticacion, pero todavía no está implementado ni integrado. La idea es centralizar el login y que los demás servicios validen un token, en lugar de que cada uno gestione credenciales.
 - **Base por servicio** en todos los entornos (ver sección 6).
 - **Medios de notificación:** la arquitectura soporta mail, WhatsApp y SMS, pero hoy solo el mail envía mensajes reales. Los demás medios se pueden agregar sin cambiar a los productores, que solo publican en la cola.

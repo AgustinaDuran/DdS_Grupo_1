@@ -2,16 +2,16 @@ package org.donatrack.integracion;
 
 import org.donatrack.dominio.donacion.Donacion;
 import org.donatrack.dominio.donacion.EstadoDonacion;
-import org.donatrack.dominio.donacion.EstadoEnTraslado;
-import org.donatrack.dominio.donacion.EstadoEntregaFallida;
-import org.donatrack.dominio.donacion.EstadoEntregada;
 import org.donatrack.dominio.donacion.TipoEstado;
 import org.donatrack.dominio.entidadBeneficiaria.EntidadBeneficiaria;
 import org.donatrack.integracion.broker.BrokerLogistica;
 import org.donatrack.integracion.dto.ContactoNotificacion;
 import org.donatrack.integracion.dto.EntregaResponse;
 import org.donatrack.integracion.dto.NotificacionRequest;
+import org.donatrack.integracion.dto.RegistrarDonacionRequest;
+import org.donatrack.integracion.IncentivosClient;
 import org.donatrack.repository.DonacionesRepository;
+import org.donatrack.service.NecesidadesService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,8 +39,10 @@ public class LogisticaPollingScheduler {
     private final BrokerLogistica brokerLogistica;
     private final DonacionesRepository donacionesRepository;
     private final NotificacionesClient notificacionesClient;
+    private final IncentivosClient incentivosClient;
     private final DestinatarioResolver destinatarioResolver;
     private final TransactionTemplate transactionTemplate;
+    private final NecesidadesService necesidadesService;
 
     @Value("${logistica.mapa.url:http://localhost:8080/mapa}")
     private String mapaUrl;
@@ -52,13 +54,16 @@ public class LogisticaPollingScheduler {
     private String adminValor;
 
     public LogisticaPollingScheduler(BrokerLogistica brokerLogistica, DonacionesRepository donacionesRepository,
-                                     NotificacionesClient notificacionesClient, DestinatarioResolver destinatarioResolver,
-                                     TransactionTemplate transactionTemplate) {
+                                     NotificacionesClient notificacionesClient, IncentivosClient incentivosClient,
+                                     DestinatarioResolver destinatarioResolver, TransactionTemplate transactionTemplate,
+                                     NecesidadesService necesidadesService) {
         this.brokerLogistica = brokerLogistica;
         this.donacionesRepository = donacionesRepository;
         this.notificacionesClient = notificacionesClient;
+        this.incentivosClient = incentivosClient;
         this.destinatarioResolver = destinatarioResolver;
         this.transactionTemplate = transactionTemplate;
+        this.necesidadesService = necesidadesService;
     }
 
     @Scheduled(fixedDelayString = "${logistica.polling.intervalo-ms:60000}")
@@ -125,7 +130,7 @@ public class LogisticaPollingScheduler {
         }
     }
 
-    private void procesarEntrega(EntregaResponse entrega) {
+    void procesarEntrega(EntregaResponse entrega) {
         TipoEstado estadoLogistica = mapearEstado(entrega.getEstado());
         if (estadoLogistica == null) {
             return; // PENDIENTE u otros estados sin evento relevante
@@ -147,6 +152,12 @@ public class LogisticaPollingScheduler {
         if (estadoActual != null && estadoActual.getEstado() == estadoLogistica) {
             return; // ya sincronizado / ya notificado
         }
+        if (estadoActual == null || !donacion.esEstadoValido(estadoLogistica)) {
+            log.warn("Donación {}: se ignora estado {} de Logística; transición {} -> {} inválida",
+                    donacionId, estadoLogistica,
+                    estadoActual != null ? estadoActual.getEstado() : null, estadoLogistica);
+            return;
+        }
 
         log.info("Donación {}: {} -> {} detectado en logística (camión {})", donacionId,
                 estadoActual != null ? estadoActual.getEstado() : null, estadoLogistica, entrega.getPatenteCamion());
@@ -159,6 +170,13 @@ public class LogisticaPollingScheduler {
         }
 
         sincronizarEstadoLocal(donacion, estadoLogistica, entrega);
+        if (estadoLogistica == TipoEstado.ENTREGADA) {
+            necesidadesService.registrarEntregaConfirmada(
+                    donacion.getEntidadAEntregar() != null ? donacion.getEntidadAEntregar().getId() : null,
+                    donacion.getSubcategoria() != null ? donacion.getSubcategoria().getId() : null,
+                    donacion.getCantidadTotal(),
+                    donacion.getEstadoDonacion().getDate().toLocalDate());
+        }
         donacionesRepository.save(donacion);
     }
 
@@ -181,6 +199,45 @@ public class LogisticaPollingScheduler {
             notificacionesClient.enviar(destinatarioResolver.paraEntidad(entidad, mensaje));
         }
         notificacionesClient.enviar(destinatarioResolver.paraDonante(donacion.getDonante(), mensaje));
+        registrarEntregaEnIncentivos(donacion);
+    }
+
+    private void registrarEntregaEnIncentivos(Donacion donacion) {
+        EntidadBeneficiaria entidad = donacion.getEntidadAEntregar();
+        if (entidad == null) {
+            log.warn("Donación {} entregada sin entidad beneficiaria; no se registra en Incentivos", donacion.getId());
+            return;
+        }
+
+        String organizacion = entidad.getOrganizacion() != null
+                ? entidad.getOrganizacion().getRazonSocial()
+                : null;
+        if (organizacion == null || organizacion.isBlank()) {
+            if (entidad.getId() == null) {
+                log.warn("Donación {} entregada con una entidad sin organización ni id; no se registra en Incentivos",
+                        donacion.getId());
+                return;
+            }
+            organizacion = "Entidad beneficiaria #" + entidad.getId();
+        }
+
+        String subcategoria = donacion.getSubcategoria() != null ? donacion.getSubcategoria().getNombre() : null;
+        List<String> bienes = donacion.getItemBienes().stream()
+                .map(item -> item.getBien().getNombre())
+                .toList();
+        List<ContactoNotificacion> contactos = destinatarioResolver
+                .paraDonante(donacion.getDonante(), "").getContactos();
+        RegistrarDonacionRequest request = new RegistrarDonacionRequest(
+                subcategoria,
+                bienes,
+                organizacion,
+                donacion.getFechaIngreso() != null ? donacion.getFechaIngreso().toLocalDate() : null,
+                contactos,
+                donacion.getId(),
+                donacion.getCantidadTotal());
+        request.setNombreUsuario(destinatarioResolver.nombreUsuarioDe(donacion.getDonante()));
+        incentivosClient.registrarDonacion(
+                destinatarioResolver.identificadorDe(donacion.getDonante()), request);
     }
 
     private void notificarEntregaFallida(Donacion donacion, EntregaResponse entrega) {
@@ -203,17 +260,17 @@ public class LogisticaPollingScheduler {
     }
 
     private void sincronizarEstadoLocal(Donacion donacion, TipoEstado estado, EntregaResponse entrega) {
-        EntidadBeneficiaria entidad = donacion.getEntidadAEntregar();
         switch (estado) {
-            case EN_TRASLADO -> donacion.setEstadoDonacion(new EstadoEnTraslado());
-            case ENTREGADA -> {
-                donacion.setEstadoDonacion(new EstadoEntregada(entidad));
-                // La foto la carga la entidad al confirmar la recepción en Logística.
-                if (entrega.getFotoComprobanteUrl() != null) {
-                    donacion.setFotoEntrega(entrega.getFotoComprobanteUrl());
+            case EN_TRASLADO, ENTREGADA -> {
+                donacion.siguiente();
+                if (estado == TipoEstado.ENTREGADA) {
+                    // La foto la carga la entidad al confirmar la recepción en Logística.
+                    if (entrega.getFotoComprobanteUrl() != null) {
+                        donacion.setFotoEntrega(entrega.getFotoComprobanteUrl());
+                    }
                 }
             }
-            case ENTREGA_FALLIDA -> donacion.setEstadoDonacion(new EstadoEntregaFallida(entidad, entrega.getMotivoNoRecibida()));
+            case ENTREGA_FALLIDA -> donacion.falloEnEstado(entrega.getMotivoNoRecibida());
             default -> { }
         }
     }

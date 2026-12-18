@@ -8,18 +8,25 @@ import org.donatrack.repository.EntregaRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
+
+import static org.springframework.data.domain.Sort.Direction.ASC;
+import static org.springframework.data.domain.Sort.by;
 
 @Service   // MONGO: sin @Transactional (cada save en Mongo es atómico por documento)
 public class LogisticaService {
@@ -34,8 +41,11 @@ public class LogisticaService {
     @Value("${optimizador.api.url:https://api.optimizador-externo.com/v1/planificar}")
     private String optimizadorUrl;
 
-    @Value("${logistica.callback.url:https://tuservicio.donatrack.org/api/logistica/callback-planificador}")
+    @Value("${logistica.callback.url:https://tuservicio.donatrack.org/api/logistica/rutas}")
     private String urlCallback;
+
+    @Value("${logistica.planificacion.timeout-ms:1800000}")
+    private long timeoutPlanificacionMs;
 
     private static final int MAX_ENTREGAS_POR_LOTE = 100;
 
@@ -52,81 +62,136 @@ public class LogisticaService {
         planificarRutasDelDia();
     }
 
-    
+    @Scheduled(fixedDelayString = "${logistica.planificacion.limpieza-intervalo-ms:60000}")
+    public void liberarPlanificacionesVencidasProgramado() {
+        LocalDateTime vencimiento = LocalDateTime.now().minus(timeoutPlanificacionMs, ChronoUnit.MILLIS);
+        Query query = Query.query(Criteria.where("estadoPlanificacion").is(EstadoPlanificacion.ENVIADA)
+                .and("fechaPlanificacion").lte(vencimiento));
+        Update update = new Update()
+                .set("estadoPlanificacion", EstadoPlanificacion.DISPONIBLE)
+                .unset("planificacionId")
+                .unset("fechaPlanificacion");
+        long liberadas = mongoTemplate.updateMulti(query, update, Entrega.class).getModifiedCount();
+        if (liberadas > 0) {
+            log.warn("Planificación: {} entregas liberadas por vencimiento del callback", liberadas);
+        }
+    }
 
     public void registrarNuevasEntregas(List<EntregaEntranteDTO> entregas) {
         List<Entrega> nuevas = entregas.stream()
-                .map(dto -> new Entrega(dto.getDonacionId(), dto.getDireccionDestino()))
+                .filter(dto -> dto.getIdempotencyKey() == null || dto.getIdempotencyKey().isBlank()
+                        || !entregaRepository.existsByIdempotencyKey(dto.getIdempotencyKey()))
+                .map(dto -> new Entrega(dto.getDonacionId(), dto.getDireccionDestino(), dto.getIdempotencyKey()))
                 .toList();
-        entregaRepository.saveAll(nuevas);
-        log.info("Recibidas {} entregas nuevas desde Donaciones: donaciones={}", nuevas.size(),
-                nuevas.stream().map(Entrega::getDonacionId).toList());
+        if (!nuevas.isEmpty()) {
+            entregaRepository.saveAll(nuevas);
+            log.info("Recibidas {} entregas nuevas desde Donaciones: donaciones={}", nuevas.size(),
+                    nuevas.stream().map(Entrega::getDonacionId).toList());
+        } else {
+            log.info("Reintento idempotente recibido: no hay entregas nuevas para registrar");
+        }
     }
 
     public String planificarRutasDelDia() {
-        List<Entrega> entregasPendientes = entregaRepository.findByEstado(EstadoEntrega.PENDIENTE);
         // Los camiones dados de baja quedan sin ruta: sin filtrar por activo, se volverían a planificar.
         List<Camion> camionesDisponibles = camionRepository.findByRutaActivaIsNullAndActivoTrue();
 
-        if (entregasPendientes.isEmpty()) {
-            log.info("Planificación omitida: no hay entregas pendientes");
-            return "No hay entregas pendientes para planificar.";
-        }
         if (camionesDisponibles.isEmpty()) {
-            log.warn("Planificación omitida: no hay camiones disponibles ({} entregas pendientes)", entregasPendientes.size());
+            log.warn("Planificación omitida: no hay camiones disponibles");
             return "No hay camiones disponibles para planificar.";
         }
 
-        List<Entrega> lote = entregasPendientes.size() > MAX_ENTREGAS_POR_LOTE
-                ? entregasPendientes.subList(0, MAX_ENTREGAS_POR_LOTE)
-                : entregasPendientes;
-        if (entregasPendientes.size() > lote.size()) {
-            // El proveedor procesa como máximo 100 entregas por ejecución (Entrega 3).
-            log.warn("Planificación: quedan {} entregas para el próximo lote (máximo {} por ejecución)",
-                    entregasPendientes.size() - lote.size(), MAX_ENTREGAS_POR_LOTE);
+        String planificacionId = UUID.randomUUID().toString();
+        List<Entrega> lote = reservarLote(planificacionId);
+        if (lote.isEmpty()) {
+            log.info("Planificación omitida: no hay entregas pendientes disponibles");
+            return "No hay entregas pendientes para planificar.";
         }
 
-        SolicitudOptimizadorDTO solicitud = new SolicitudOptimizadorDTO(camionesDisponibles, lote, urlCallback);
-        log.info("Planificación: pendientes={}, camiones={}, lote={}",
-                entregasPendientes.size(), camionesDisponibles.size(), lote.size());
+        SolicitudOptimizadorDTO solicitud = new SolicitudOptimizadorDTO(
+                camionesDisponibles, lote, urlCallback, planificacionId);
+        log.info("Planificación {}: camiones={}, lote={}",
+                planificacionId, camionesDisponibles.size(), lote.size());
 
-        this.webClient.post()
-                .uri(optimizadorUrl)
-                .bodyValue(solicitud)
-                .retrieve()
-                .toBodilessEntity()
-                .subscribe(
-                    response -> log.info("Optimizador aceptó la solicitud de planificación ({} entregas)", lote.size()),
-                    error -> log.error("Optimizador no disponible: {}", error.getMessage())
-                );
+        try {
+            this.webClient.post()
+                    .uri(optimizadorUrl)
+                    .bodyValue(solicitud)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .subscribe(
+                            response -> log.info("Optimizador aceptó la solicitud {} ({} entregas)",
+                                    planificacionId, lote.size()),
+                            error -> {
+                                liberarLotePendiente(planificacionId);
+                                log.error("Optimizador rechazó la planificación {}: {}",
+                                        planificacionId, error.getMessage());
+                            });
+        } catch (RuntimeException error) {
+            liberarLotePendiente(planificacionId);
+            throw error;
+        }
 
-        return "Solicitud de planificación enviada (" + lote.size() + " entregas, " + camionesDisponibles.size() + " camiones).";
+        return "Solicitud de planificación enviada (" + lote.size() + " entregas, "
+                + camionesDisponibles.size() + " camiones; planificación " + planificacionId + ").";
     }
 
     public void procesarCallbackPlanificador(List<RutaReparto> rutas) {
+        procesarCallbackPlanificador(rutas, null);
+    }
 
-        log.info("Callback del planificador: {} rutas recibidas", rutas.size());
-
-        for (RutaReparto ruta : rutas) {
-            Camion camion = camionRepository.findById(ruta.getPatenteCamion()).orElseThrow(() -> new RuntimeException("Camión no encontrado: " + ruta.getPatenteCamion()));
-
-            if (camion.getRutaActiva() != null) {
-                throw new IllegalStateException("El camión " + camion.getPatente() + " ya tiene una ruta activa.");
-            }
-
-            ruta.setEntregas(resolverEntregasPersistidas(ruta.getEntregas()));
-            if (ruta.getEntregas().isEmpty()) {
-                log.warn("La ruta devuelta para el camión {} no contiene ninguna entrega conocida: no se asigna.",
-                        ruta.getPatenteCamion());
-                continue;
-            }
-            
-            entregaRepository.saveAll(ruta.getEntregas()); // MONGO: sin cascade, el ordenVisita se guarda explícito
-            camion.setRutaActiva(ruta);
-            camionRepository.save(camion);
-            log.info("Ruta asignada al camión {}: {} entregas, donaciones={}", camion.getPatente(),
-                    ruta.getEntregas().size(), ruta.getEntregas().stream().map(Entrega::getDonacionId).toList());
+    public boolean procesarCallbackPlanificador(List<RutaReparto> rutas, String planificacionId) {
+        if (planificacionId != null && !planificacionId.isBlank()
+                && entregaRepository.findByPlanificacionIdAndEstadoPlanificacion(
+                        planificacionId, EstadoPlanificacion.ENVIADA).isEmpty()) {
+            log.warn("Callback ignorado: la planificación {} ya fue procesada, venció o no existe", planificacionId);
+            return false;
         }
+        if (rutas == null || rutas.isEmpty()) {
+            if (planificacionId != null && !planificacionId.isBlank()) {
+                liberarLotePendiente(planificacionId);
+                log.warn("El optimizador rechazó la planificación {}; se liberó el lote", planificacionId);
+                return true;
+            }
+            throw new IllegalArgumentException("El callback debe incluir al menos una ruta.");
+        }
+
+        log.info("Callback del planificador: {} rutas recibidas, planificación={}", rutas.size(), planificacionId);
+
+        try {
+            for (RutaReparto ruta : rutas) {
+                Camion camion = camionRepository.findById(ruta.getPatenteCamion()).orElseThrow(
+                        () -> new RuntimeException("Camión no encontrado: " + ruta.getPatenteCamion()));
+
+                if (camion.getRutaActiva() != null) {
+                    throw new IllegalStateException("El camión " + camion.getPatente() + " ya tiene una ruta activa.");
+                }
+
+                ruta.setEntregas(resolverEntregasPersistidas(ruta.getEntregas(), planificacionId));
+                if (ruta.getEntregas().isEmpty()) {
+                    log.warn("La ruta devuelta para el camión {} no contiene entregas válidas: no se asigna.",
+                            ruta.getPatenteCamion());
+                    continue;
+                }
+
+                ruta.getEntregas().forEach(Entrega::confirmarPlanificacion);
+                entregaRepository.saveAll(ruta.getEntregas());
+                camion.setRutaActiva(ruta);
+                camionRepository.save(camion);
+                log.info("Ruta asignada al camión {}: {} entregas, donaciones={}", camion.getPatente(),
+                        ruta.getEntregas().size(), ruta.getEntregas().stream().map(Entrega::getDonacionId).toList());
+            }
+        } catch (RuntimeException error) {
+            if (planificacionId != null && !planificacionId.isBlank()) {
+                liberarLotePendiente(planificacionId);
+            }
+            throw error;
+        }
+
+        if (planificacionId != null && !planificacionId.isBlank()) {
+            liberarLotePendiente(planificacionId);
+        }
+        return true;
     }
 
     /**
@@ -135,17 +200,25 @@ public class LogisticaService {
      * si se deja la instancia del JSON, el cascade de la ruta la inserta como una entrega nueva
      * y la donación termina con entregas duplicadas.
      */
-    private List<Entrega> resolverEntregasPersistidas(List<Entrega> entrantes) {
+    private List<Entrega> resolverEntregasPersistidas(List<Entrega> entrantes, String planificacionId) {
         List<Entrega> resueltas = new ArrayList<>();
         if (entrantes == null) {
             return resueltas;
         }
         for (Entrega entrante : entrantes) {
-            Entrega persistida = buscarEntregaPersistida(entrante);
+            Entrega persistida = buscarEntregaPersistida(entrante, planificacionId);
             if (persistida == null) {
                 log.warn("El planificador devolvió una entrega desconocida (id={}, donacionId={}): se ignora.",
                         entrante.getId(), entrante.getDonacionId());
                 continue;
+            }
+            if (planificacionId != null && !planificacionId.isBlank()) {
+                if (!planificacionId.equals(persistida.getPlanificacionId())
+                        || persistida.getEstadoPlanificacion() != EstadoPlanificacion.ENVIADA) {
+                    log.warn("El planificador devolvió una entrega fuera de la planificación (id={}): se ignora.",
+                            entrante.getId());
+                    continue;
+                }
             }
             persistida.setOrdenVisita(entrante.getOrdenVisita());
             resueltas.add(persistida);
@@ -153,18 +226,54 @@ public class LogisticaService {
         return resueltas;
     }
 
-    private Entrega buscarEntregaPersistida(Entrega entrante) {
+    private Entrega buscarEntregaPersistida(Entrega entrante, String planificacionId) {
         if (entrante.getId() != null) {
             return entregaRepository.findById(entrante.getId()).orElse(null);
         }
         if (entrante.getDonacionId() == null) {
             return null;
         }
-        // Sin id, la entrega se identifica por su donación entre las que siguen pendientes.
+        // Sin id, se resuelve únicamente dentro de las entregas reservadas para este callback.
         return entregaRepository.findByDonacionIdAndEstado(entrante.getDonacionId(), EstadoEntrega.PENDIENTE)
                 .stream()
+                .filter(entrega -> planificacionId == null || planificacionId.equals(entrega.getPlanificacionId()))
                 .min(Comparator.comparing(Entrega::getId))
                 .orElse(null);
+    }
+
+    private List<Entrega> reservarLote(String planificacionId) {
+        List<Entrega> lote = new ArrayList<>(MAX_ENTREGAS_POR_LOTE);
+        for (int i = 0; i < MAX_ENTREGAS_POR_LOTE; i++) {
+            Criteria disponible = new Criteria().orOperator(
+                    Criteria.where("estadoPlanificacion").exists(false),
+                    Criteria.where("estadoPlanificacion").is(null),
+                    Criteria.where("estadoPlanificacion").is(EstadoPlanificacion.DISPONIBLE));
+            Query query = Query.query(new Criteria().andOperator(
+                    Criteria.where("estado").is(EstadoEntrega.PENDIENTE),
+                    disponible)).with(by(ASC, "fechaCreacion"));
+            Update update = new Update()
+                    .set("estadoPlanificacion", EstadoPlanificacion.ENVIADA)
+                    .set("planificacionId", planificacionId)
+                    .set("fechaPlanificacion", LocalDateTime.now());
+            Entrega reservada = mongoTemplate.findAndModify(
+                    query, update, FindAndModifyOptions.options().returnNew(true), Entrega.class);
+            if (reservada == null) {
+                break;
+            }
+            lote.add(reservada);
+        }
+        return lote;
+    }
+
+    private void liberarLotePendiente(String planificacionId) {
+        List<Entrega> pendientes = entregaRepository.findByPlanificacionIdAndEstadoPlanificacion(
+                planificacionId, EstadoPlanificacion.ENVIADA);
+        if (!pendientes.isEmpty()) {
+            pendientes.forEach(Entrega::liberarPlanificacion);
+            entregaRepository.saveAll(pendientes);
+            log.info("Planificación {} liberada: {} entregas disponibles para reintento",
+                    planificacionId, pendientes.size());
+        }
     }
 
     public void iniciarRuta(String patente) {

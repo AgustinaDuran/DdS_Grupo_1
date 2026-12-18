@@ -70,7 +70,9 @@ public class LogisticaMockAdapter implements ProveedorLogistica {
     }
 
     private ShipmentRequest traducir(EntregaRequest entrega) {
-        return new ShipmentRequest(entrega.getDonacionId(), entrega.getDireccionDestino());
+        ShipmentRequest request = new ShipmentRequest(entrega.getDonacionId(), entrega.getDireccionDestino());
+        request.setIdempotencyKey(entrega.getIdempotencyKey());
+        return request;
     }
 
     private EntregaResponse traducir(ShipmentResponse envio) {

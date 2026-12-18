@@ -384,7 +384,7 @@
       "type": "logs",
       "id": 18,
       "title": "Incentivos: actividad, misiones, rachas y ranking",
-      "description": "Impacto de cada donación en el progreso, misiones cumplidas, ascensos de categoría, rachas perdidas, ranking mensual y publicaciones en redes (make/n8n).",
+      "description": "Impacto de cada donación en el progreso, misiones cumplidas, ascensos de categoría, rachas perdidas, ranking mensual y publicaciones en redes mediante Make.",
       "datasource": { "type": "loki", "uid": "loki" },
       "gridPos": { "h": 9, "w": 12, "x": 0, "y": 50 },
       "targets": [

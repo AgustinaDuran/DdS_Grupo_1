@@ -5,6 +5,7 @@ public class ShipmentRequest {
 
     private String externalRef;
     private String destinationAddress;
+    private String idempotencyKey;
 
     public ShipmentRequest() {
     }
@@ -28,5 +29,13 @@ public class ShipmentRequest {
 
     public void setDestinationAddress(String destinationAddress) {
         this.destinationAddress = destinationAddress;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public void setIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
     }
 }

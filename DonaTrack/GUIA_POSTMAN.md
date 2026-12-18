@@ -157,7 +157,7 @@ Ejecutar al final la carpeta `07 - Casos negativos`:
 50. Donación inexistente (`404`).
     - 50a. Asignar otra vez una donación ya asignada (`409`).
     - 50b. Ranking de una donación inexistente (`404`).
-51. Donante de Incentivos inexistente.
+51. Donante de Incentivos sin actividad (estado inicial).
 52. Período de ranking inválido.
 53. Inicio de ruta sin ruta activa.
 54. Estado de entrega inexistente.

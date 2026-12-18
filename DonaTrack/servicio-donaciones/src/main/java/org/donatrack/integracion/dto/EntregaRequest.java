@@ -7,6 +7,7 @@ package org.donatrack.integracion.dto;
 public class EntregaRequest {
     private String donacionId;
     private String direccionDestino;
+    private String idempotencyKey;
 
     public EntregaRequest() {
     }
@@ -30,5 +31,13 @@ public class EntregaRequest {
 
     public void setDireccionDestino(String direccionDestino) {
         this.direccionDestino = direccionDestino;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public void setIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
     }
 }

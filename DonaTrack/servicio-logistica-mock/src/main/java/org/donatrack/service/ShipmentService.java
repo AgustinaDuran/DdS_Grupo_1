@@ -22,7 +22,16 @@ public class ShipmentService {
      * así un reintento del broker (por ejemplo, tras un timeout en el que el envío sí llegó) no
      * genera envíos duplicados. Un envío FAILED no cuenta, porque la donación se puede replanificar.
      */
-    public synchronized Shipment crear(String externalRef, String destinationAddress) {
+    public synchronized Shipment crear(String externalRef, String destinationAddress, String idempotencyKey) {
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            Optional<Shipment> mismaSolicitud = shipments.values().stream()
+                    .filter(s -> idempotencyKey.equals(s.getIdempotencyKey()))
+                    .findFirst();
+            if (mismaSolicitud.isPresent()) {
+                return mismaSolicitud.get();
+            }
+        }
+
         Optional<Shipment> activo = shipments.values().stream()
                 .filter(s -> s.getExternalRef().equals(externalRef))
                 .filter(s -> s.getStatus() != ShipmentStatus.FAILED)
@@ -30,9 +39,13 @@ public class ShipmentService {
         if (activo.isPresent()) {
             return activo.get();
         }
-        Shipment shipment = new Shipment(secuencia.incrementAndGet(), externalRef, destinationAddress);
+        Shipment shipment = new Shipment(secuencia.incrementAndGet(), externalRef, destinationAddress, idempotencyKey);
         shipments.put(shipment.getShipmentId(), shipment);
         return shipment;
+    }
+
+    public synchronized Shipment crear(String externalRef, String destinationAddress) {
+        return crear(externalRef, destinationAddress, null);
     }
 
     public List<Shipment> listar() {

@@ -10,7 +10,7 @@ import org.springframework.web.client.RestClient;
 
 /**
  * Cliente HTTP hacia el Servicio de Incentivos
- * (POST /api/incentivos/donantes/{nombreUsuario}/donaciones).
+ * (POST /api/incentivos/donantes/{donanteId}/donaciones).
  */
 @Component
 public class IncentivosClient {
@@ -27,16 +27,17 @@ public class IncentivosClient {
      * Informa a Incentivos que un donante realizó una donación, para que impacte en el
      * cálculo de progreso de misiones. Los fallos se registran sin cortar el flujo.
      */
-    public void registrarDonacion(String nombreUsuario, RegistrarDonacionRequest request) {
+    public void registrarDonacion(String donanteId, RegistrarDonacionRequest request) {
         try {
             restClient.post()
-                    .uri("/api/incentivos/donantes/{nombreUsuario}/donaciones", nombreUsuario)
+                    .uri("/api/incentivos/donantes/{donanteId}/donaciones", donanteId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(request)
                     .retrieve()
                     .toBodilessEntity();
         } catch (Exception e) {
-            log.warn("No se pudo registrar la donación de '{}' en Incentivos: {}", nombreUsuario, e.getMessage());
+            log.warn("No se pudo registrar la donación del donante {} en Incentivos: {}",
+                    donanteId, e.getMessage());
         }
     }
 }

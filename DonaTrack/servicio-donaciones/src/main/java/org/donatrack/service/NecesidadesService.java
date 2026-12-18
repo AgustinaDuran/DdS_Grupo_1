@@ -1,5 +1,6 @@
 package org.donatrack.service;
 
+import java.time.LocalDate;
 import java.util.List;
 
 import org.donatrack.controller.dto.Necesidad.ActualizarNecesidadDTO;
@@ -14,6 +15,8 @@ import org.donatrack.dominio.necesidades.Periodo;
 import org.donatrack.dominio.necesidades.TipoNecesidad;
 import org.donatrack.repository.NecesidadesRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class NecesidadesService {
@@ -31,6 +34,7 @@ public class NecesidadesService {
     }
 
     public List<Necesidad> obtenerNecesidades(FiltrosNecesidadDTO filtrosNecesidadDTO) {
+        evaluarPeriodos(LocalDate.now());
         return necesidadesRepository.buscarConFiltros(
                 filtrosNecesidadDTO.getEntidadId(),
                 filtrosNecesidadDTO.getSubcategoriaId(),
@@ -92,6 +96,40 @@ public class NecesidadesService {
 
         necesidadesRepository.save(necesidad);
         return necesidad;
+    }
+
+    @Transactional
+    public void registrarEntregaConfirmada(Long entidadId, Long subcategoriaId,
+                                          int cantidadEntregada, LocalDate fechaEntrega) {
+        if (entidadId == null || subcategoriaId == null || cantidadEntregada <= 0) {
+            return;
+        }
+
+        List<Necesidad> necesidades = necesidadesRepository
+                .buscarPorEntidadYSubcategoria(entidadId, subcategoriaId);
+        int restante = cantidadEntregada;
+        for (Necesidad necesidad : necesidades) {
+            if (necesidad instanceof NecesidadRecurrente recurrente) {
+                recurrente.evaluarPeriodo(fechaEntrega);
+            }
+            restante = necesidad.registrarEntrega(restante, fechaEntrega);
+            if (restante == 0) {
+                break;
+            }
+        }
+        necesidadesRepository.saveAll(necesidades);
+    }
+
+    @Scheduled(cron = "0 0 0 * * ?")
+    @Transactional
+    public void evaluarPeriodos() {
+        evaluarPeriodos(LocalDate.now());
+    }
+
+    private void evaluarPeriodos(LocalDate fechaActual) {
+        List<NecesidadRecurrente> vencidas = necesidadesRepository.buscarRecurrentesParaReactivar(fechaActual);
+        vencidas.forEach(necesidad -> necesidad.evaluarPeriodo(fechaActual));
+        necesidadesRepository.saveAll(vencidas);
     }
 
     public void eliminarNecesidadPorId(Long id) {

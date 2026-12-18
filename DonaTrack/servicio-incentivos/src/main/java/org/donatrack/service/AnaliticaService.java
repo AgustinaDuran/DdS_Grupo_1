@@ -45,13 +45,37 @@ public class AnaliticaService {
     }
 
     @Transactional
-    public void RegistrarDonacionDeUsuario(String nombreUsuario, DonacionDTO donacionDto) {
-        DonanteIncentivos donante = donanteRepository.findById(nombreUsuario)
-        .orElseGet(() -> new DonanteIncentivos(nombreUsuario));
+    public void RegistrarDonacionDeUsuario(Long donanteId, DonacionDTO donacionDto) {
+        String identificador = donanteId.toString();
+        String nombreRecibido = donacionDto.getNombreUsuario();
+        DonanteIncentivos donante = donanteRepository.findById(identificador)
+                .orElseGet(() -> new DonanteIncentivos(identificador,
+                        nombreRecibido == null || nombreRecibido.isBlank() ? identificador : nombreRecibido));
 
-        // El donante viaja por query param, así que la donación llega sin dueño: se lo asigna
-        // acá para que quede persistido y aparezca en el perfil.
-        donacionDto.setNombreUsuario(nombreUsuario);
+        if (nombreRecibido != null && !nombreRecibido.isBlank()) {
+            donante.SetNombreUsuario(nombreRecibido);
+        }
+        String nombreUsuario = donante.GetNombreUsuario();
+        donacionDto.setNombreUsuario(donante.GetNombreUsuario());
+
+        if (donacionDto.getDonacionId() != null) {
+            DonacionRegistrada existente = donante.GetDonaciones().stream()
+                    .filter(donacion -> donacionDto.getDonacionId().equals(donacion.GetDonacionId()))
+                    .findFirst()
+                    .orElse(null);
+            if (existente != null) {
+                if (donacionDto.getOrganizacion() == null || donacionDto.getOrganizacion().isBlank()) {
+                    return;
+                }
+                int rachaAntes = donante.CalcularRachaActual();
+                ResultadoActividad resultado = donante.ActualizarOrganizacionDonacion(
+                        donacionDto.getDonacionId(), donacionDto.getOrganizacion());
+                int rachaDespues = donante.CalcularRachaActual();
+                donanteRepository.save(donante);
+                procesarResultadoActividad(nombreUsuario, donacionDto, donante, resultado, rachaAntes, rachaDespues);
+                return;
+            }
+        }
 
         // Se guarda antes de registrar la actividad para detectar la pérdida de la racha (Entrega 3, punto 6).
         int rachaAntes = donante.CalcularRachaActual();
@@ -60,6 +84,12 @@ public class AnaliticaService {
 
         donanteRepository.save(donante);
 
+        procesarResultadoActividad(nombreUsuario, donacionDto, donante, resultado, rachaAntes, rachaDespues);
+    }
+
+    private void procesarResultadoActividad(String nombreUsuario, DonacionDTO donacionDto,
+                                            DonanteIncentivos donante, ResultadoActividad resultado,
+                                            int rachaAntes, int rachaDespues) {
         log.info("Actividad registrada: usuario={}, categoría={}, racha={} meses, misiones cumplidas={}",
                 nombreUsuario, donante.GetNombreCategoriaActual(), rachaDespues, resultado.GetMisionesCumplidas().size());
         if (rachaAntes > 0 && rachaDespues < rachaAntes) {
@@ -100,10 +130,10 @@ public class AnaliticaService {
     }
 
     @Transactional(readOnly = true)
-    public PerfilAnaliticoDTO ObtenerEstadisticasGenerales(String nombreUsuario) {
-        DonanteIncentivos donante = donanteOInicial(nombreUsuario);
+    public PerfilAnaliticoDTO ObtenerEstadisticasGenerales(Long donanteId) {
+        DonanteIncentivos donante = donanteOInicial(donanteId);
 
-        Integer posicionRanking = CalcularPosicionRanking(nombreUsuario);
+        Integer posicionRanking = CalcularPosicionRanking(donanteId);
 
         return new PerfilAnaliticoDTO(
                 donante.GetNombreUsuario(),
@@ -118,8 +148,8 @@ public class AnaliticaService {
     }
 
     @Transactional(readOnly = true)
-    public List<MisionProgresoDTO> ObtenerProgresoMisiones(String nombreUsuario) {
-        DonanteIncentivos donante = donanteOInicial(nombreUsuario);
+    public List<MisionProgresoDTO> ObtenerProgresoMisiones(Long donanteId) {
+        DonanteIncentivos donante = donanteOInicial(donanteId);
 
         List<MisionProgresoDTO> progresoList = new ArrayList<>();
         
@@ -136,8 +166,8 @@ public class AnaliticaService {
     }
 
     @Transactional(readOnly = true)
-    public List<InsigniaDTO> ObtenerInsignias(String nombreUsuario) {
-        DonanteIncentivos donante = donanteOInicial(nombreUsuario);
+    public List<InsigniaDTO> ObtenerInsignias(Long donanteId) {
+        DonanteIncentivos donante = donanteOInicial(donanteId);
 
         List<InsigniaDTO> dtos = new ArrayList<>();
         for (Insignia insignia : donante.GetInsigniasGanadas()) {
@@ -152,16 +182,19 @@ public class AnaliticaService {
      * actividad: se responde con su estado inicial (categoría de entrada, misiones en 0, sin insignias) armado
      * en memoria. No se persiste: estos métodos son de solo lectura.
      */
-    private DonanteIncentivos donanteOInicial(String nombreUsuario) {
-        return donanteRepository.findById(nombreUsuario).orElseGet(() -> new DonanteIncentivos(nombreUsuario));
+    private DonanteIncentivos donanteOInicial(Long donanteId) {
+        String identificador = donanteId.toString();
+        return donanteRepository.findById(identificador)
+                .orElseGet(() -> new DonanteIncentivos(identificador, identificador));
     }
 
-    private Integer CalcularPosicionRanking(String nombreUsuario) {
-        if (!donanteRepository.existsById(nombreUsuario)) {
+    private Integer CalcularPosicionRanking(Long donanteId) {
+        String identificador = donanteId.toString();
+        if (!donanteRepository.existsById(identificador)) {
             return 0;
         }
     
-        Long personasAdelante = donanteRepository.countDonantesConMasDonaciones(nombreUsuario);
+        Long personasAdelante = donanteRepository.countDonantesConMasDonaciones(identificador);
         return personasAdelante.intValue() + 1;
     }
 

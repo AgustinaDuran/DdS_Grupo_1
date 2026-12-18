@@ -162,6 +162,7 @@ CREATE TABLE `necesidades` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `activa` bit(1) DEFAULT NULL,
   `cantidad` int DEFAULT NULL,
+  `cantidad_satisfecha` int DEFAULT 0,
   `descripcion` varchar(255) DEFAULT NULL,
   `entidad_id` bigint DEFAULT NULL,
   `subcategoria_id` bigint DEFAULT NULL,
@@ -174,6 +175,7 @@ CREATE TABLE `necesidades` (
 DROP TABLE IF EXISTS `necesidades_recurrentes`;
 CREATE TABLE `necesidades_recurrentes` (
   `frecuencia` int DEFAULT NULL,
+  `fecha_proxima_reactivacion` date DEFAULT NULL,
   `tipo_periodo` enum('ANIO','DIA','MES','SEMANA') DEFAULT NULL,
   `id` bigint NOT NULL,
   PRIMARY KEY (`id`),
@@ -222,7 +224,7 @@ CREATE TABLE `bienes_medibles_perecederos` (
   CONSTRAINT `FKbota7dfvy4svyh1icbfewfead` FOREIGN KEY (`id`) REFERENCES `bienes_medibles` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- Donaciones: la completa (tal como la carga el donante) y las segmentadas (una por subcategoría)
+-- Donaciones: la completa y las segmentadas por subcategoría, vencimiento y estado de uso
 DROP TABLE IF EXISTS `donaciones_completas`;
 CREATE TABLE `donaciones_completas` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -365,6 +367,16 @@ CREATE TABLE `items_ranking_asignacion` (
   KEY `FKh3iorlt5481whwrseqfw59kpu` (`resultado_id`),
   CONSTRAINT `FKfl1n9i70vijjwnnqmqk86p8ao` FOREIGN KEY (`entidad_id`) REFERENCES `entidades_beneficiarias` (`id`),
   CONSTRAINT `FKh3iorlt5481whwrseqfw59kpu` FOREIGN KEY (`resultado_id`) REFERENCES `resultados_asignacion` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+DROP TABLE IF EXISTS `logistica_registros_pendientes`;
+CREATE TABLE `logistica_registros_pendientes` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `creado_en` datetime(6) NOT NULL,
+  `intentos` int NOT NULL,
+  `proximo_intento` datetime(6) NOT NULL,
+  `solicitud_json` longtext NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `IDX_logistica_registros_proximo_intento` (`proximo_intento`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 
@@ -520,7 +532,7 @@ INSERT INTO `donacion_completa_items` (donacion_completa_id, bien_id, cantidad) 
   (6, 9, 8),
   (7, 10, 3);
 
--- Donaciones segmentadas (una por subcategoría). Estado actual de cada una:
+-- Donaciones segmentadas (una por combinación de subcategoría, vencimiento y estado de uso). Estado actual de cada una:
 --   1 atún           VENCIDA               (venció en depósito sin entidad que la necesite)
 --   2 jabón          ENTREGADA             -> Asociación Civil Aprender Juntos
 --   3 pasta dental   ENTREGADA             -> Asociación Civil Aprender Juntos
@@ -699,12 +711,13 @@ CREATE TABLE `insignias` (
   UNIQUE KEY `UKqblcv210p6bvsv6umdp8a8v2d` (`nombre`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- Donantes (clave: nombre que informa Donaciones) y las donaciones que registraron
+-- Donantes (clave: id de Donaciones; nombre visible separado) y las donaciones que registraron
 DROP TABLE IF EXISTS `donantes_incentivos`;
 CREATE TABLE `donantes_incentivos` (
   `nombre_usuario` varchar(255) NOT NULL,
   `impacto_acumulado` int DEFAULT NULL,
   `nombre_categoria_actual` varchar(255) DEFAULT NULL,
+  `nombre_visible` varchar(255) DEFAULT NULL,
   `total_donaciones` int DEFAULT NULL,
   PRIMARY KEY (`nombre_usuario`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -776,21 +789,21 @@ INSERT INTO `insignias` (id, nombre, imagen, nivel) VALUES
   (10, 'Donaciones Exitosas - BRONCE', 'http://localhost:8082/insignias/donaciones_exitosas_bronce.png', 'BRONCE'),
   (11, 'Donaciones Exitosas - PLATA', 'http://localhost:8082/insignias/donaciones_exitosas_plata.png', 'PLATA'),
   (12, 'Donaciones Exitosas - ORO', 'http://localhost:8082/insignias/donaciones_exitosas_oro.png', 'ORO');
-INSERT INTO `donantes_incentivos` (nombre_usuario, nombre_categoria_actual, total_donaciones, impacto_acumulado) VALUES
-  ('Ana García', 'Colaborador', 5, 5),
-  ('Martín López', 'Colaborador', 2, 2),
-  ('Supermercados del Sur S.A.', 'Colaborador', 3, 3);
+INSERT INTO `donantes_incentivos` (nombre_usuario, nombre_categoria_actual, nombre_visible, total_donaciones, impacto_acumulado) VALUES
+  ('1', 'Colaborador', 'Ana García', 5, 5),
+  ('2', 'Colaborador', 'Martín López', 2, 2),
+  ('3', 'Colaborador', 'Supermercados del Sur S.A.', 3, 3);
 INSERT INTO `donaciones_registradas` (id, donante_id, nombre_usuario, subcategoria, organizacion, fecha_ingreso, periodo, cantidad_bienes) VALUES
-  (1, 'Supermercados del Sur S.A.', 'Supermercados del Sur S.A.', 'Atún en lata', NULL, '2026-07-01', '2026-07', 1),
-  (2, 'Supermercados del Sur S.A.', 'Supermercados del Sur S.A.', 'Jabón de tocador', NULL, '2026-08-10', '2026-08', 1),
-  (3, 'Supermercados del Sur S.A.', 'Supermercados del Sur S.A.', 'Pasta dental', NULL, '2026-08-10', '2026-08', 1),
-  (4, 'Ana García', 'Ana García', 'Fideos secos', NULL, '2026-09-14', '2026-09', 1),
-  (5, 'Ana García', 'Ana García', 'Arroz', NULL, '2026-09-14', '2026-09', 1),
-  (6, 'Ana García', 'Ana García', 'Camperas de abrigo', NULL, '2026-10-20', '2026-10', 1),
-  (7, 'Ana García', 'Ana García', 'Cuadernos', NULL, '2026-10-20', '2026-10', 1),
-  (8, 'Martín López', 'Martín López', 'Leche larga vida', NULL, '2026-11-05', '2026-11', 1),
-  (9, 'Ana García', 'Ana García', 'Lápices y colores', NULL, '2026-11-25', '2026-11', 1),
-  (10, 'Martín López', 'Martín López', 'Calzado', NULL, '2026-12-02', '2026-12', 1);
+  (1, '3', 'Supermercados del Sur S.A.', 'Atún en lata', NULL, '2026-07-01', '2026-07', 1),
+  (2, '3', 'Supermercados del Sur S.A.', 'Jabón de tocador', NULL, '2026-08-10', '2026-08', 1),
+  (3, '3', 'Supermercados del Sur S.A.', 'Pasta dental', NULL, '2026-08-10', '2026-08', 1),
+  (4, '1', 'Ana García', 'Fideos secos', NULL, '2026-09-14', '2026-09', 1),
+  (5, '1', 'Ana García', 'Arroz', NULL, '2026-09-14', '2026-09', 1),
+  (6, '1', 'Ana García', 'Camperas de abrigo', NULL, '2026-10-20', '2026-10', 1),
+  (7, '1', 'Ana García', 'Cuadernos', NULL, '2026-10-20', '2026-10', 1),
+  (8, '2', 'Martín López', 'Leche larga vida', NULL, '2026-11-05', '2026-11', 1),
+  (9, '1', 'Ana García', 'Lápices y colores', NULL, '2026-11-25', '2026-11', 1),
+  (10, '2', 'Martín López', 'Calzado', NULL, '2026-12-02', '2026-12', 1);
 INSERT INTO `donacion_registrada_bienes` (donacion_id, bien) VALUES
   (1, 'Atún en lata 170 g'),
   (2, 'Jabón de tocador 90 g'),
@@ -804,12 +817,12 @@ INSERT INTO `donacion_registrada_bienes` (donacion_id, bien) VALUES
   (10, 'Zapatillas talle 38');
 -- Insignias ganadas al cumplir misiones del nivel Colaborador
 INSERT INTO `donantes_incentivos_insignias_ganadas` (donante_incentivos_nombre_usuario, insignias_ganadas_id) VALUES
-  ('Ana García', 7),
-  ('Ana García', 4),
-  ('Ana García', 1),
-  ('Martín López', 7),
-  ('Supermercados del Sur S.A.', 7),
-  ('Supermercados del Sur S.A.', 4);
+  ('1', 7),
+  ('1', 4),
+  ('1', 1),
+  ('2', 7),
+  ('3', 7),
+  ('3', 4);
 -- Podios mensuales ya generados (el job corre el día 1 sobre el mes anterior). En octubre Ana
 -- cumplió la misión de completitud y en noviembre la de racha. El de octubre tiene dos puestos
 -- porque Martín López recién empezó a donar en noviembre.

@@ -43,9 +43,11 @@ public class ImportacionDonantesService {
     private static final int COLUMNAS_ESPERADAS = 6;
 
     private final DonantesService donantesService;
+    private final UsuariosService usuariosService;
 
-    public ImportacionDonantesService(DonantesService donantesService) {
+    public ImportacionDonantesService(DonantesService donantesService, UsuariosService usuariosService) {
         this.donantesService = donantesService;
+        this.usuariosService = usuariosService;
     }
 
     public ImportacionCsvResultadoDTO generarDonantesDesdeCSV(MultipartFile archivo) {
@@ -181,9 +183,7 @@ public class ImportacionDonantesService {
     }
 
     /**
-     * Actualiza en el lugar los datos del donante existente. Los repositorios son en memoria y
-     * conservan la referencia del objeto, por lo que basta con mutarlo (invocar save lo
-     * duplicaría en la lista). El email, clave del upsert, no se modifica.
+     * Actualiza y persiste los datos del donante existente. El email, clave del upsert, no se modifica.
      */
     private void actualizarDonante(Donante existente, DonanteImportadoDTO fila) {
         DatosUsuario datos = existente.getDatosUsuario();
@@ -198,6 +198,7 @@ public class ImportacionDonantesService {
             organizacion.setCuit(fila.getDocumento());
         }
         agregarTelefono(datos, fila.getTelefono());
+        usuariosService.guardarUsuario(datos);
     }
 
     /** Reemplaza (o agrega) el contacto telefónico del usuario si la fila trae teléfono. */

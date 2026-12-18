@@ -9,6 +9,10 @@ import jakarta.persistence.*;
 @Table(name = "donantes_incentivos")
 public class DonanteIncentivos {
     @Id
+    @Column(name = "nombre_usuario")
+    private String identificador;
+
+    @Column(name = "nombre_visible")
     private String nombreUsuario;
 
     @OneToMany(cascade = CascadeType.ALL, fetch = FetchType.LAZY)
@@ -29,6 +33,11 @@ public class DonanteIncentivos {
     public DonanteIncentivos() {}
 
     public DonanteIncentivos(String nombreUsuario) {
+        this(nombreUsuario, nombreUsuario);
+    }
+
+    public DonanteIncentivos(String identificador, String nombreUsuario) {
+        this.identificador = identificador;
         this.nombreUsuario = nombreUsuario;
         this.categoriaActual = new Colaborador();
         this.nombreCategoriaActual = this.categoriaActual.GetNombre();
@@ -42,7 +51,27 @@ public class DonanteIncentivos {
         this.donaciones.add(nuevaDonacion);
         this.totalDonaciones++;
         this.impactoAcumulado += nuevaDonacion.GetCantidadBienes();
+        return EvaluarMisiones();
+    }
 
+    public ResultadoActividad ActualizarOrganizacionDonacion(Long donacionId, String organizacion) {
+        if (donacionId == null || organizacion == null || organizacion.isBlank()) {
+            return new ResultadoActividad(List.of(), null);
+        }
+
+        for (DonacionRegistrada donacion : donaciones) {
+            if (donacionId.equals(donacion.GetDonacionId())) {
+                if (organizacion.equals(donacion.GetOrganizacion())) {
+                    return new ResultadoActividad(List.of(), null);
+                }
+                donacion.SetOrganizacion(organizacion);
+                return EvaluarMisiones();
+            }
+        }
+        return new ResultadoActividad(List.of(), null);
+    }
+
+    private ResultadoActividad EvaluarMisiones() {
         CategoriaDonante categoria = this.GetCategoriaActual();
         List<Mision> misionesRecienCumplidas = new ArrayList<>();
 
@@ -85,23 +114,21 @@ public class DonanteIncentivos {
         return totalDonaciones;
     }
 
-    public Integer CalcularDonacionesDistintas(){
-        List<String> categorias = new ArrayList<>();
-
+    public Integer CalcularSubcategoriasDistintas(){
+        Set<String> subcategorias = new HashSet<>();
         for (DonacionRegistrada d : donaciones) {
-            if (!categorias.contains(d.GetSubcategoria())) {
-                categorias.add(d.GetSubcategoria());
-            }
+            subcategorias.add(d.GetSubcategoria());
         }
-        return categorias.size();
+        return subcategorias.size();
     }
 
     public Integer CalcularOrganizacionesAyudadas(){
-        List<String> organizaciones = new ArrayList<>();
+        Set<String> organizaciones = new HashSet<>();
 
         for (DonacionRegistrada d : donaciones) {
-            if (!organizaciones.contains(d.GetOrganizacion())) {
-                organizaciones.add(d.GetOrganizacion());
+            String organizacion = d.GetOrganizacion();
+            if (organizacion != null && !organizacion.isBlank()) {
+                organizaciones.add(organizacion);
             }
         }
 
@@ -109,30 +136,32 @@ public class DonanteIncentivos {
     }
 
     public Integer CalcularRachaActual(){
+        return CalcularRachaActual(YearMonth.now());
+    }
+
+    Integer CalcularRachaActual(YearMonth mesEvaluacion){
         if (donaciones.isEmpty()) {
             return 0;
         }
 
-        List<DonacionRegistrada> ordenadas = new ArrayList<>(donaciones);
-        ordenadas.sort(Comparator.comparing(DonacionRegistrada::GetFechaIngreso));
+        List<YearMonth> periodos = donaciones.stream()
+                .map(DonacionRegistrada::GetPeriodo)
+                .distinct()
+                .sorted()
+                .toList();
 
-        Integer racha = 1;
-        YearMonth mesAnterior = ordenadas.get(0).GetPeriodo();
+        int ultimoIndice = periodos.size() - 1;
+        if (!periodos.get(ultimoIndice).equals(mesEvaluacion)) {
+            return 0;
+        }
 
-        for (Integer i = 1; i < donaciones.size(); i++) {
-            YearMonth mesActual = ordenadas.get(i).GetPeriodo();
-
-            if (mesActual.equals(mesAnterior)) {
-                continue;
-            }
-
-            if (mesAnterior.plusMonths(1).equals(mesActual)) {
+        int racha = 1;
+        for (int i = ultimoIndice; i > 0; i--) {
+            if (periodos.get(i - 1).plusMonths(1).equals(periodos.get(i))) {
                 racha++;
             } else {
-                racha = 1;
+                break;
             }
-
-            mesAnterior = mesActual;
         }
         return racha;
     }
@@ -144,6 +173,13 @@ public class DonanteIncentivos {
     public Integer CalcularImpactoAcumulado(){ //cant bienes donados
         AsegurarContadores();
         return impactoAcumulado;
+    }
+
+    public Integer CalcularMayorCantidadUnidadesEnUnaDonacion() {
+        return donaciones.stream()
+                .mapToInt(DonacionRegistrada::GetCantidadUnidades)
+                .max()
+                .orElse(0);
     }
 
     public Integer CalcularTotalDonadoEntre(LocalDate fechaInicio, LocalDate fechaFin) {
@@ -242,25 +278,25 @@ public class DonanteIncentivos {
         DonanteIncentivos snapshotFin = CrearSnapshotHasta(fechaFin);
  
         int nuevas = 0;
-        CategoriaDonante categoria = new Colaborador();
- 
-        while (categoria != null) {
+        for (CategoriaDonante categoria = new Colaborador(); categoria != null;
+                categoria = categoria.GetSiguienteCategoria()) {
             for (Mision mision : categoria.GetMisionesDelNivel()) {
-                boolean estabaCumplidaAntes = mision.EstaCumplidaPor(snapshotInicio);
-                boolean estaCumplidaAhora = mision.EstaCumplidaPor(snapshotFin);
+                boolean estabaCumplidaAntes = estaCumplidaEn(mision, snapshotInicio, YearMonth.from(fechaInicio));
+                boolean estaCumplidaAhora = estaCumplidaEn(mision, snapshotFin, YearMonth.from(fechaFin));
                 if (!estabaCumplidaAntes && estaCumplidaAhora) {
                     nuevas++;
                 }
             }
- 
-            if (categoria.CompletoTodasLasMisiones(snapshotFin)) {
-                categoria = categoria.GetSiguienteCategoria();
-            } else {
-                categoria = null;
-            }
         }
  
         return nuevas;
+    }
+
+    private boolean estaCumplidaEn(Mision mision, DonanteIncentivos snapshot, YearMonth mesEvaluacion) {
+        if (mision instanceof MisionRacha misionRacha) {
+            return misionRacha.EstaCumplidaPor(snapshot, mesEvaluacion);
+        }
+        return mision.EstaCumplidaPor(snapshot);
     }
 
     private DonanteIncentivos CrearSnapshotHasta(LocalDate fechaLimite) {
@@ -271,7 +307,7 @@ public class DonanteIncentivos {
             }
         }
  
-        DonanteIncentivos snapshot = new DonanteIncentivos(this.nombreUsuario);
+        DonanteIncentivos snapshot = new DonanteIncentivos(this.identificador, this.nombreUsuario);
         snapshot.donaciones = filtradas;
         snapshot.RecalcularContadores();
         return snapshot;
@@ -294,7 +330,13 @@ public class DonanteIncentivos {
 
     public String GetNombreCategoriaActual() { return nombreCategoriaActual; }
 
-    public String GetNombreUsuario() { return nombreUsuario; }
+    public String GetIdentificador() { return identificador; }
+
+    public String GetNombreUsuario() {
+        return nombreUsuario == null ? identificador : nombreUsuario;
+    }
+
+    public void SetNombreUsuario(String nombreUsuario) { this.nombreUsuario = nombreUsuario; }
 
     public List<DonacionRegistrada> GetDonaciones() { return donaciones; }
 

@@ -17,10 +17,18 @@ public class Entrega {
     @Indexed
     private String donacionId;       
     private String direccionDestino;  
+
+    @Indexed(unique = true, sparse = true)
+    private String idempotencyKey;
     
     @Indexed
     private EstadoEntrega estado = EstadoEntrega.PENDIENTE;
 
+    @Indexed
+    private EstadoPlanificacion estadoPlanificacion = EstadoPlanificacion.DISPONIBLE;
+    @Indexed
+    private String planificacionId;
+    private LocalDateTime fechaPlanificacion;
     
     private Integer ordenVisita;
     private String fotoComprobanteUrl;
@@ -35,8 +43,13 @@ public class Entrega {
     public Entrega() {}
 
     public Entrega(String donacionId, String direccionDestino) {
+        this(donacionId, direccionDestino, null);
+    }
+
+    public Entrega(String donacionId, String direccionDestino, String idempotencyKey) {
         this.donacionId = donacionId;
         this.direccionDestino = direccionDestino;
+        this.idempotencyKey = idempotencyKey;
         this.estado = EstadoEntrega.PENDIENTE;
         this.historial.add(new CambioEstado(EstadoEntrega.PENDIENTE, null));
     }
@@ -67,8 +80,26 @@ public class Entrega {
 
         if (nuevoEstado == EstadoEntrega.PENDIENTE) {
             this.ordenVisita = null; //vuelve al depostito
+            liberarPlanificacion();
         }
     }
+
+    public void reservarParaPlanificacion(String planificacionId, LocalDateTime fechaPlanificacion) {
+        this.planificacionId = planificacionId;
+        this.fechaPlanificacion = fechaPlanificacion;
+        this.estadoPlanificacion = EstadoPlanificacion.ENVIADA;
+    }
+
+    public void confirmarPlanificacion() {
+        this.estadoPlanificacion = EstadoPlanificacion.ASIGNADA;
+    }
+
+    public void liberarPlanificacion() {
+        this.estadoPlanificacion = EstadoPlanificacion.DISPONIBLE;
+        this.planificacionId = null;
+        this.fechaPlanificacion = null;
+    }
+
     public void asignarCamion(String patenteCamion) {
         this.patenteCamion = patenteCamion;
     }
@@ -83,7 +114,11 @@ public class Entrega {
     public void setDonacionId(String donacionId) { this.donacionId = donacionId; }
     public String getDireccionDestino() { return direccionDestino; }
     public void setDireccionDestino(String direccionDestino) { this.direccionDestino = direccionDestino; }
+    public String getIdempotencyKey() { return idempotencyKey; }
     public EstadoEntrega getEstado() { return estado; }
+    public EstadoPlanificacion getEstadoPlanificacion() { return estadoPlanificacion; }
+    public String getPlanificacionId() { return planificacionId; }
+    public LocalDateTime getFechaPlanificacion() { return fechaPlanificacion; }
     public Integer getOrdenVisita() { return ordenVisita; }
     public void setOrdenVisita(Integer ordenVisita) { this.ordenVisita = ordenVisita; }
     public String getFotoComprobanteUrl() { return fotoComprobanteUrl; }

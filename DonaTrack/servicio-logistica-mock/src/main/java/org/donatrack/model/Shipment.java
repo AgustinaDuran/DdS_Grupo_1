@@ -8,15 +8,21 @@ public class Shipment {
     private Long shipmentId;
     private String externalRef;
     private String destinationAddress;
+    private String idempotencyKey;
     private ShipmentStatus status;
     private String truckPlate;
     private LocalDateTime deliveredAt;
     private String failureReason;
 
     public Shipment(Long shipmentId, String externalRef, String destinationAddress) {
+        this(shipmentId, externalRef, destinationAddress, null);
+    }
+
+    public Shipment(Long shipmentId, String externalRef, String destinationAddress, String idempotencyKey) {
         this.shipmentId = shipmentId;
         this.externalRef = externalRef;
         this.destinationAddress = destinationAddress;
+        this.idempotencyKey = idempotencyKey;
         this.status = ShipmentStatus.CREATED;
     }
 
@@ -43,6 +49,10 @@ public class Shipment {
 
     public String getDestinationAddress() {
         return destinationAddress;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
     }
 
     public ShipmentStatus getStatus() {

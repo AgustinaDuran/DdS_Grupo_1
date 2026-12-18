@@ -11,12 +11,12 @@ public class MisionHabilDonador extends Mision {
 
     @Override
     public Boolean EstaCumplidaPor(DonanteIncentivos donante) {
-        return donante.CalcularImpactoAcumulado() >= this.cantidadBienesRequerida;
+        return donante.CalcularMayorCantidadUnidadesEnUnaDonacion() >= this.cantidadBienesRequerida;
     }
 
     @Override
     public Integer GetProgresoActual(DonanteIncentivos donante) {
-        return donante.CalcularImpactoAcumulado();
+        return donante.CalcularMayorCantidadUnidadesEnUnaDonacion();
     }
 
     @Override

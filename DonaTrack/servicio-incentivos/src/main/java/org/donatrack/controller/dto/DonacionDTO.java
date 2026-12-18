@@ -17,13 +17,16 @@ public class DonacionDTO {
     private String subcategoria;
     private List<String> bienes;
     private String organizacion;
+    private Long donacionId;
     private LocalDate fechaIngreso;
+    private Integer cantidadUnidades;
     private List<ContactoNotificacion> contactos;
 
     public DonacionDTO() { }
 
     public DonacionRegistrada toDominio() {
-        return new DonacionRegistrada(nombreUsuario, subcategoria, bienes, organizacion, fechaIngreso);
+        return new DonacionRegistrada(
+                nombreUsuario, subcategoria, bienes, organizacion, fechaIngreso, donacionId, cantidadUnidades);
     }
 
     public static DonacionDTO desde(DonacionRegistrada d) {
@@ -32,7 +35,9 @@ public class DonacionDTO {
         dto.subcategoria = d.GetSubcategoria();
         dto.bienes = d.GetBienes() == null ? new ArrayList<>() : new ArrayList<>(d.GetBienes());
         dto.organizacion = d.GetOrganizacion();
+        dto.donacionId = d.GetDonacionId();
         dto.fechaIngreso = d.GetFechaIngreso();
+        dto.cantidadUnidades = d.GetCantidadUnidades();
         return dto;
     }
 
@@ -46,8 +51,12 @@ public class DonacionDTO {
     public void setBienes(List<String> bienes) { this.bienes = bienes; }
     public String getOrganizacion() { return organizacion; }
     public void setOrganizacion(String organizacion) { this.organizacion = organizacion; }
+    public Long getDonacionId() { return donacionId; }
+    public void setDonacionId(Long donacionId) { this.donacionId = donacionId; }
     public LocalDate getFechaIngreso() { return fechaIngreso; }
     public void setFechaIngreso(LocalDate fechaIngreso) { this.fechaIngreso = fechaIngreso; }
+    public Integer getCantidadUnidades() { return cantidadUnidades; }
+    public void setCantidadUnidades(Integer cantidadUnidades) { this.cantidadUnidades = cantidadUnidades; }
     public List<ContactoNotificacion> getContactos() { return contactos; }
     public void setContactos(List<ContactoNotificacion> contactos) { this.contactos = contactos; }
 }

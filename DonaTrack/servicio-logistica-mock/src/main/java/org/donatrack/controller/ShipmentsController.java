@@ -33,7 +33,8 @@ public class ShipmentsController {
         if (request.getExternalRef() == null || request.getDestinationAddress() == null) {
             return ResponseEntity.badRequest().build();
         }
-        Shipment shipment = shipmentService.crear(request.getExternalRef(), request.getDestinationAddress());
+        Shipment shipment = shipmentService.crear(
+                request.getExternalRef(), request.getDestinationAddress(), request.getIdempotencyKey());
         return ResponseEntity.status(HttpStatus.CREATED).body(shipment);
     }
 

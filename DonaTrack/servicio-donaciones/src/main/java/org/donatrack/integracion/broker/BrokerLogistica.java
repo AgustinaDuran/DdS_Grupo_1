@@ -32,14 +32,14 @@ public class BrokerLogistica {
         this.meterRegistry = meterRegistry;
     }
 
-    public void registrarEntregas(DepositoRequest request) {
+    public boolean registrarEntregas(DepositoRequest request) {
         for (ProveedorLogistica p : proveedores) {
             long inicio = System.currentTimeMillis();
             try {
                 p.registrarEntregas(request);
                 log.info("Se registró en el proveedor {} ({} ms)", p.nombre(), System.currentTimeMillis() - inicio);
                 contarRegistro(p.nombre(), "ok");
-                return;
+                return true;
             } catch (Exception e) {
                 log.warn("Falló el proveedor {}, se prueba el siguiente: {}", p.nombre(), e.getMessage());
                 contarRegistro(p.nombre(), "error");
@@ -47,6 +47,7 @@ public class BrokerLogistica {
         }
         log.error("Ningún proveedor de logística pudo registrar las entregas.");
         meterRegistry.counter("donatrack.logistica.sin_proveedor").increment();
+        return false;
     }
 
     private void contarRegistro(String proveedor, String resultado) {

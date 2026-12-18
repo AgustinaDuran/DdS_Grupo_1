@@ -165,8 +165,9 @@ Las plantillas `.env.example`, `.env.prod.example` y `.env.deploy.example` inclu
 
 ### 4.4 Excepción: llamada interna Donaciones → Incentivos
 
-Donaciones llama a `POST /api/incentivos/donantes/{usuario}/donaciones` en estas condiciones:
-- una vez por cada donación registrada;
+Donaciones llama a `POST /api/incentivos/donantes/{donanteId}/donaciones` en estas condiciones:
+- al registrar la donación, con su id de origen y sin organización asignada;
+- una segunda vez cuando Logística confirma la entrega, para completar la organización sin duplicar la actividad;
 - **sin token**;
 - **sin reintento**: si falla, solo lo deja en el log.
 

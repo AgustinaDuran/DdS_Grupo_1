@@ -25,6 +25,7 @@ public abstract class EstadoDonacion {
 
     public EstadoDonacion(){
         this.estadosValidos = new ArrayList<>();
+        setDate();
     }
 
 

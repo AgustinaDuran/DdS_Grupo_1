@@ -688,14 +688,14 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"subcategoria\": \"alimentos\",\n  \"bienes\": [\n    \"arroz\",\n    \"fideos\"\n  ],\n  \"organizacion\": \"Comedor Norte\",\n  \"fechaIngreso\": \"2026-06-05\"\n}",
+              "raw": "{\n  \"subcategoria\": \"alimentos\",\n  \"bienes\": [\n    \"arroz\",\n    \"fideos\"\n  ],\n  \"organizacion\": \"Comedor Norte\",\n  \"fechaIngreso\": \"2026-06-05\",\n  \"nombreUsuario\": \"Ana García\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "url": "{{incentivosUrl}}/api/incentivos/donantes/ana/donaciones"
+            "url": "{{incentivosUrl}}/api/incentivos/donantes/{{donanteId}}/donaciones"
           }
         },
         {
@@ -710,14 +710,14 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"subcategoria\": \"ropa\",\n  \"bienes\": [\n    \"campera\"\n  ],\n  \"organizacion\": \"Escuela 12\",\n  \"fechaIngreso\": \"2026-07-08\"\n}",
+              "raw": "{\n  \"subcategoria\": \"ropa\",\n  \"bienes\": [\n    \"campera\"\n  ],\n  \"organizacion\": \"Escuela 12\",\n  \"fechaIngreso\": \"2026-07-08\",\n  \"nombreUsuario\": \"Ana García\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "url": "{{incentivosUrl}}/api/incentivos/donantes/ana/donaciones"
+            "url": "{{incentivosUrl}}/api/incentivos/donantes/{{donanteId}}/donaciones"
           }
         },
         {
@@ -732,35 +732,35 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"subcategoria\": \"juguetes\",\n  \"bienes\": [\n    \"pelota\"\n  ],\n  \"organizacion\": \"Hogar Sur\",\n  \"fechaIngreso\": \"2026-08-10\"\n}",
+              "raw": "{\n  \"subcategoria\": \"juguetes\",\n  \"bienes\": [\n    \"pelota\"\n  ],\n  \"organizacion\": \"Hogar Sur\",\n  \"fechaIngreso\": \"2026-08-10\",\n  \"nombreUsuario\": \"Ana García\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "url": "{{incentivosUrl}}/api/incentivos/donantes/ana/donaciones"
+            "url": "{{incentivosUrl}}/api/incentivos/donantes/{{donanteId}}/donaciones"
           }
         },
         {
           "name": "Perfil analítico de Ana",
           "request": {
             "method": "GET",
-            "url": "{{incentivosUrl}}/api/incentivos/donantes/ana/perfil-analitico"
+            "url": "{{incentivosUrl}}/api/incentivos/donantes/{{donanteId}}/perfil-analitico"
           }
         },
         {
           "name": "Progreso de misiones de Ana",
           "request": {
             "method": "GET",
-            "url": "{{incentivosUrl}}/api/incentivos/donantes/ana/misiones-progreso"
+            "url": "{{incentivosUrl}}/api/incentivos/donantes/{{donanteId}}/misiones-progreso"
           }
         },
         {
           "name": "Vitrina de Ana",
           "request": {
             "method": "GET",
-            "url": "{{incentivosUrl}}/api/incentivos/donantes/ana/vitrina"
+            "url": "{{incentivosUrl}}/api/incentivos/donantes/{{donanteId}}/vitrina"
           }
         },
         {
@@ -1180,17 +1180,17 @@
           ]
         },
         {
-          "name": "Donante de incentivos inexistente - espera 404",
+          "name": "Donante de incentivos sin actividad - estado inicial",
           "request": {
             "method": "GET",
-            "url": "{{incentivosUrl}}/api/incentivos/donantes/no-existe/perfil-analitico"
+            "url": "{{incentivosUrl}}/api/incentivos/donantes/999999/perfil-analitico"
           },
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('not found',()=>pm.expect(pm.response.code).to.equal(404));"
+                  "pm.test('estado inicial',()=>pm.expect(pm.response.code).to.equal(200));"
                 ],
                 "type": "text/javascript"
               }

@@ -25,6 +25,7 @@ class ImportacionDonantesServiceTest {
     @Test
     void importaCreaActualizaYReportaFilasInvalidas() {
         DonantesService donantesService = mock(DonantesService.class);
+        UsuariosService usuariosService = mock(UsuariosService.class);
         Donante existente = mock(Donante.class);
         Organizacion datosExistente = new Organizacion("Nombre anterior", "30-anterior");
         when(existente.getDatosUsuario()).thenReturn(datosExistente);
@@ -43,7 +44,7 @@ class ImportacionDonantesServiceTest {
                 + "JURIDICA,CUIT,30-123,Arcos Plateados,empresa@mail.com,222\n"
                 + "OTRO,DNI,999,Registro Invalido,invalido@mail.com,333\n";
 
-        ImportacionCsvResultadoDTO resultado = new ImportacionDonantesService(donantesService)
+        ImportacionCsvResultadoDTO resultado = new ImportacionDonantesService(donantesService, usuariosService)
                 .generarDonantesDesdeCSV(new MockMultipartFile("file", "donantes.csv",
                         "text/csv", csv.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
 
@@ -55,5 +56,6 @@ class ImportacionDonantesServiceTest {
         assertThat(datosExistente.getContactos()).extracting(Contacto::getValor).containsExactly("111");
         assertThat(datosCreado.getContactos()).extracting(Contacto::getValor).containsExactly("222");
         verify(donantesService, times(1)).registrarDonanteImportado(any(CrearDonanteDTO.class));
+        verify(usuariosService).guardarUsuario(datosExistente);
     }
 }

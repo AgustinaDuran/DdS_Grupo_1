@@ -11,7 +11,7 @@ public class Sostenedor extends CategoriaDonante {
 
         this.misiones = List.of(
             new MisionRacha("Completa donaciones durante X meses consecutivos", rachaPlata, 6),
-            new MisionCompletitud("Donar a X categorías diferentes", completitudPlata, 6),
+            new MisionCompletitud("Donar a X subcategorías diferentes", completitudPlata, 6),
             new MisionHabilDonador("Realizar una donación que supere X cantidad de bienes", habilPlata, 10),
             new MisionDonacionesExitosas("Realizar X donaciones exitosas", exitosasPlata, 5)
         );

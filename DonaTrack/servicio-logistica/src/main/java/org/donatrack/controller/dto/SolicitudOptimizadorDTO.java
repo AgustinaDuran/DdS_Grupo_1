@@ -2,6 +2,8 @@ package org.donatrack.controller.dto;
 
 import org.donatrack.model.Camion;
 import org.donatrack.model.Entrega;
+import org.springframework.web.util.UriComponentsBuilder;
+
 import java.util.List;
 
 public class SolicitudOptimizadorDTO {
@@ -10,13 +12,22 @@ public class SolicitudOptimizadorDTO {
     private String urlCallback;
 
     public SolicitudOptimizadorDTO(List<Camion> camiones, List<Entrega> entregas, String urlCallback) {
+        this(camiones, entregas, urlCallback, null);
+    }
+
+    public SolicitudOptimizadorDTO(List<Camion> camiones, List<Entrega> entregas, String urlCallback,
+                                   String planificacionId) {
         this.camionesDisponibles = camiones.stream()
                 .map(c -> new CamionDisponibleDTO(c.getPatente(), c.getCapacidadVolumen(), c.getAltura(), c.getCapacidadCarga()))
                 .toList();
         this.entregas = entregas.stream()
                 .map(e -> new EntregaAPlanificarDTO(e.getId(), e.getDireccionDestino()))
                 .toList();
-        this.urlCallback = urlCallback;
+        this.urlCallback = planificacionId == null ? urlCallback
+                : UriComponentsBuilder.fromUriString(urlCallback)
+                        .queryParam("planificacionId", planificacionId)
+                        .build()
+                        .toUriString();
     }
 
     public List<CamionDisponibleDTO> getCamionesDisponibles() { return camionesDisponibles; }
