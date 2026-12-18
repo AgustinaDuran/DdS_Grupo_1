@@ -59,6 +59,10 @@
       "value": ""
     },
     {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
       "key": "periodoRanking",
       "value": "2026-08"
     },
@@ -790,6 +794,10 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
               }
             ],
             "body": {
@@ -808,6 +816,12 @@
           "name": "Listar historial de notificaciones",
           "request": {
             "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
             "url": "{{notificacionesUrl}}/api/notificaciones"
           }
         }

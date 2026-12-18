@@ -208,6 +208,7 @@ services:
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: donatrack
       SPRING_RABBITMQ_PASSWORD: donatrack
+      SERVICES_DONACIONES_URL: http://servicio-donaciones:8080
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8084}/realms/donatrack
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: ${KEYCLOAK_INTERNAL_URL:-http://keycloak:8080}/realms/donatrack/protocol/openid-connect/certs
     depends_on:

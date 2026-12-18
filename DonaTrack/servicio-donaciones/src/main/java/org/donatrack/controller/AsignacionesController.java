@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-// TODO flujo 1: todos estos endpoints son solo para el rol ADMIN.
 @Tag(name = "Asignaciones", description = "Ranking de entidades sugeridas para cada donación en depósito")
 @RestController
 @RequestMapping("/api/asignaciones")

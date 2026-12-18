@@ -20,8 +20,13 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
+                        .requestMatchers("/api/asignaciones/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/entidades-beneficiarias").permitAll()
+                        .requestMatchers(HttpMethod.PATCH, "/api/entidades-beneficiarias/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/entidades-beneficiarias/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/entidades-beneficiarias/por-identidad/**")
+                            .hasAnyRole("ENTIDAD", "ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/entidades-beneficiarias/*/donaciones")
                             .hasAnyRole("ENTIDAD", "ADMIN")
                         .requestMatchers(HttpMethod.GET,
                                 "/api/categorias/**",

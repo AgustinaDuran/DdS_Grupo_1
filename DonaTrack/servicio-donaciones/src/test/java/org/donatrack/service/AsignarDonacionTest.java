@@ -204,7 +204,7 @@ class AsignarDonacionTest {
     }
 
     @Test
-    void alConfirmarLaEntregaManualActualizaElProgresoDeLaNecesidad() {
+    void noPermiteConfirmarLaEntregaFueraDeLogistica() {
         Donacion enTraslado = donacionesRepository.findById(donacion.getId()).orElseThrow();
         EntidadBeneficiaria entidadEnContexto = entidadesRepository.findById(sugerida.getId()).orElseThrow();
         enTraslado.setEntidadAEntregar(entidadEnContexto);
@@ -214,10 +214,23 @@ class AsignarDonacionTest {
 
         ActualizarDonacionDTO entregar = new ActualizarDonacionDTO();
         entregar.setTipoEstado(TipoEstado.ENTREGADA);
-        service.actualizarDonacion(donacion.getId(), entregar);
 
-        verify(necesidadesService).registrarEntregaConfirmada(
-        eq(sugerida.getId()), eq(donacion.getSubcategoria().getId()), eq(6), any(java.time.LocalDate.class));
+        assertThatThrownBy(() -> service.actualizarDonacion(donacion.getId(), entregar))
+                .isInstanceOf(TransicionEstadoInvalidaException.class)
+                .hasMessageContaining("desde Logística");
+        verify(necesidadesService, never()).registrarEntregaConfirmada(
+                eq(sugerida.getId()), eq(donacion.getSubcategoria().getId()), eq(6), any(java.time.LocalDate.class));
+    }
+
+    @Test
+    void eliminarDonacionBorraPrimeroSuRanking() {
+        guardarRankingCon(sugerida);
+
+        service.eliminarDonacionPorId(donacion.getId());
+        reiniciarContexto();
+
+        assertThat(donacionesRepository.findById(donacion.getId())).isEmpty();
+        assertThat(resultadosRepository.findByDonacionId(donacion.getId())).isEmpty();
     }
 
     // Simula dos administradores: los dos leen la donación en la versión 0; el primero guarda

@@ -15,6 +15,8 @@ import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import java.time.LocalDateTime;
@@ -161,7 +163,8 @@ public class LogisticaService {
         try {
             for (RutaReparto ruta : rutas) {
                 Camion camion = camionRepository.findById(ruta.getPatenteCamion()).orElseThrow(
-                        () -> new RuntimeException("Camión no encontrado: " + ruta.getPatenteCamion()));
+                        () -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                                "Camión no encontrado: " + ruta.getPatenteCamion()));
 
                 if (camion.getRutaActiva() != null) {
                     throw new IllegalStateException("El camión " + camion.getPatente() + " ya tiene una ruta activa.");
@@ -277,11 +280,13 @@ public class LogisticaService {
     }
 
     public void iniciarRuta(String patente) {
-        Camion camion = camionRepository.findById(patente).orElseThrow(() -> new RuntimeException("Camión no encontrado: " + patente));
+        Camion camion = camionRepository.findById(patente)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Camión no encontrado: " + patente));
  
         RutaReparto ruta = camion.getRutaActiva();
         if (ruta == null) {
-            throw new RuntimeException("El camión " + patente + " no tiene una ruta activa asignada.");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                    "El camión " + patente + " no tiene una ruta activa asignada.");
         }
         if (ruta.getFechaHoraInicio() != null) {
             throw new IllegalStateException("La ruta del camión " + patente + " ya fue iniciada.");
@@ -298,7 +303,8 @@ public class LogisticaService {
     }
 
     public void actualizarEstadoEntrega(String id, EstadoEntrega nuevoEstado, String fotoUrl, String motivo) {
-        Entrega entrega = entregaRepository.findById(id).orElseThrow(() -> new RuntimeException("Entrega no encontrada: " + id));
+        Entrega entrega = entregaRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Entrega no encontrada: " + id));
         EstadoEntrega anterior = entrega.getEstado();
 
         entrega.CambiarEstado(nuevoEstado, fotoUrl, motivo);
@@ -356,7 +362,8 @@ public class LogisticaService {
     }
  
     public Camion modificarCamion(String patente, CamionDTO dto) {
-        Camion camion = camionRepository.findById(patente).orElseThrow(() -> new RuntimeException("Camión no encontrado: " + patente));
+        Camion camion = camionRepository.findById(patente)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Camión no encontrado: " + patente));
  
         camion.setCapacidadVolumen(dto.getCapacidadVolumen());
         camion.setAltura(dto.getAltura());
@@ -375,7 +382,8 @@ public class LogisticaService {
      * - las ya terminadas no se tocan: quedan como historial.
      */
     public void darDeBajaCamion(String patente, String motivo) {
-        Camion camion = camionRepository.findById(patente).orElseThrow(() -> new RuntimeException("Camión no encontrado: " + patente));
+        Camion camion = camionRepository.findById(patente)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Camión no encontrado: " + patente));
 
         RutaReparto ruta = camion.getRutaActiva();
         if (ruta != null) {
@@ -399,7 +407,8 @@ public class LogisticaService {
 
     //seguimiento tiempo real
     public void actualizarUbicacionCamion(String patente, Double latitud, Double longitud) {
-        Camion camion = camionRepository.findById(patente).orElseThrow(() -> new RuntimeException("Camión no encontrado: " + patente));
+        Camion camion = camionRepository.findById(patente)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Camión no encontrado: " + patente));
  
         camion.setLatitud(latitud);
         camion.setLongitud(longitud);
@@ -409,11 +418,13 @@ public class LogisticaService {
 
     //para los otros servicios
     public Entrega ConsultarEntrega(String id) {
-        return entregaRepository.findById(id).orElseThrow(() -> new RuntimeException("Entrega no encontrada: " + id));
+        return entregaRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Entrega no encontrada: " + id));
     }
  
     public RutaReparto ConsultarRutaActiva(String patente) {
-        Camion camion = camionRepository.findById(patente).orElseThrow(() -> new RuntimeException("Camión no encontrado: " + patente));
+        Camion camion = camionRepository.findById(patente)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Camión no encontrado: " + patente));
         RutaReparto ruta = camion.getRutaActiva();
         if (ruta != null) {
             ruta.getEntregas().size();

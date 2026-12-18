@@ -118,6 +118,7 @@ Carpeta `04 - Incentivos`:
 
 ### 5. Notificaciones
 
+Para probar las solicitudes manuales, configurar `adminToken` en Postman con un token Bearer de un usuario con rol `ADMIN`.
 Antes de ejecutar `Enviar notificación manual`, verificar Brevo:
 
 1. En Brevo, abrir `Security` → `Authorised IPs` y agregar la IP pública desde la que se corre Docker.
@@ -129,7 +130,7 @@ Si la IP no está autorizada, Brevo responde `401` y el envío queda `FALLIDA`; 
 
 Carpeta `05 - Notificaciones`:
 
-35. Enviar notificación manual.
+35. Enviar notificación manual (requiere token Bearer con rol `ADMIN`).
 36. Listar historial de notificaciones.
 
 ### 6. Iniciar ruta correctamente
@@ -146,7 +147,7 @@ Carpeta `06 - Logística - ruta completa`:
 44. Consultar ruta activa y verificar que exista.
 45. Iniciar ruta (`PATCH /camiones/{patente}/ruta-activa` con `{"estado":"EN_CURSO"}`).
 46. Consultar entrega en traslado.
-47. Marcar entrega como entregada (`PATCH /entregas/{entregaId}` con el estado en el body).
+47. Marcar entrega como entregada (`PUT /api/logistica/entregas/{entregaId}/estado?nuevoEstado=ENTREGADA&fotoUrl=...`).
 48. Listar rutas activas.
 
 No ejecutar `Iniciar ruta` antes del callback. El callback necesita el `entregaId` real guardado en el paso 41.
@@ -164,7 +165,7 @@ Ejecutar al final la carpeta `07 - Casos negativos`:
 53. Inicio de ruta sin ruta activa.
 54. Estado de entrega inexistente.
 
-Donaciones tiene un manejador global de excepciones: los errores responden con su código HTTP (`400`, `404`, `409`, `422`) y el cuerpo `{ status, codigo, mensaje }`. Los casos de Logística todavía pueden responder `500`.
+Donaciones y Logística responden con códigos HTTP explícitos para errores de validación y recursos inexistentes; los errores inesperados quedan registrados y devuelven un mensaje genérico.
 
 ### 8. Limpieza opcional
 

@@ -3,9 +3,11 @@ package org.donatrack.controller;
 import org.donatrack.controller.dto.*;
 import org.donatrack.controller.exception.RecursoNoEncontradoException;
 import org.donatrack.service.AnaliticaService;
+import org.donatrack.service.DonanteOwnershipService;
 import org.donatrack.service.RankingProgramadoService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.YearMonth;
@@ -22,16 +24,23 @@ public class IncentivosController {
 
     private final AnaliticaService analiticaService;
     private final RankingProgramadoService rankingProgramadoService;
+    private final DonanteOwnershipService donanteOwnershipService;
 
     public IncentivosController(AnaliticaService analiticaService,
-                                RankingProgramadoService rankingProgramadoService) {
+                                RankingProgramadoService rankingProgramadoService,
+                                DonanteOwnershipService donanteOwnershipService) {
         this.analiticaService = analiticaService;
         this.rankingProgramadoService = rankingProgramadoService;
+        this.donanteOwnershipService = donanteOwnershipService;
     }
 
     //http://localhost:8080/api/incentivos/donantes/{donanteId}/perfil-analitico
     @GetMapping("/donantes/{donanteId}/perfil-analitico")
-    public ResponseEntity<PerfilAnaliticoDTO> ObtenerPerfil(@PathVariable Long donanteId) {
+    public ResponseEntity<PerfilAnaliticoDTO> ObtenerPerfil(@PathVariable Long donanteId,
+                                                            JwtAuthenticationToken autenticacion) {
+        if (!donanteOwnershipService.puedeConsultar(donanteId, autenticacion)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         return ResponseEntity.ok(this.analiticaService.ObtenerEstadisticasGenerales(donanteId));
     }
 
@@ -48,13 +57,21 @@ public class IncentivosController {
 
     //http://localhost:8080/api/incentivos/donantes/{donanteId}/misiones-progreso
     @GetMapping("/donantes/{donanteId}/misiones-progreso")
-    public ResponseEntity<List<MisionProgresoDTO>> ObtenerMisiones(@PathVariable Long donanteId) {
+    public ResponseEntity<List<MisionProgresoDTO>> ObtenerMisiones(@PathVariable Long donanteId,
+                                                                   JwtAuthenticationToken autenticacion) {
+        if (!donanteOwnershipService.puedeConsultar(donanteId, autenticacion)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         return ResponseEntity.ok(this.analiticaService.ObtenerProgresoMisiones(donanteId));
     }
 
     //http://localhost:8080/api/incentivos/donantes/{donanteId}/vitrina
     @GetMapping("/donantes/{donanteId}/vitrina")
-    public ResponseEntity<List<InsigniaDTO>> ObtenerVitrina(@PathVariable Long donanteId) {
+    public ResponseEntity<List<InsigniaDTO>> ObtenerVitrina(@PathVariable Long donanteId,
+                                                            JwtAuthenticationToken autenticacion) {
+        if (!donanteOwnershipService.puedeConsultar(donanteId, autenticacion)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         return ResponseEntity.ok(this.analiticaService.ObtenerInsignias(donanteId));
     }
     //http://localhost:8080/api/incentivos/rankings/{periodo}/destacados  (periodo = yyyy-MM o "ultimo" para el mes anterior)

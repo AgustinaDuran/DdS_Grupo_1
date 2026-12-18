@@ -32,7 +32,7 @@ class PersistenciaIncentivosTest {
     private RankingRepository rankingRepository;
 
     @Test
-    void persisteYRelееElDonanteConSusDonacionesYBienes() {
+    void persisteYReleeElDonanteConSusDonacionesYBienes() {
         DonanteIncentivos ana = new DonanteIncentivos("ana");
         ana.RegistrarActividad(donacion("ana", 1, LocalDate.of(2026, 6, 5)));
         em.persist(ana);

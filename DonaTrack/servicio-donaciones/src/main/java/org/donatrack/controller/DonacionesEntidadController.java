@@ -4,9 +4,14 @@ import java.util.List;
 
 import org.donatrack.controller.dto.PaginaDTO;
 import org.donatrack.controller.dto.Donaciones.DonacionDTO;
+import org.donatrack.config.IdentidadAutenticada;
 import org.donatrack.dominio.donacion.TipoEstado;
+import org.donatrack.dominio.entidadBeneficiaria.EntidadBeneficiaria;
 import org.donatrack.service.AsignacionesService;
+import org.donatrack.service.EntidadesBeneficiariasService;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -20,16 +25,18 @@ import org.springframework.web.bind.annotation.RestController;
 
 // Donaciones asignadas a una entidad beneficiaria. Está separado de EntidadesBeneficiariasController
 // para que el flujo de asignación no edite el controller de otro flujo.
-// TODO flujo 1: una entidad solo puede ver sus propias donaciones (403 si el id no es el del token).
 @Tag(name = "Entidades beneficiarias")
 @RestController
 @CrossOrigin(origins = "*")
 public class DonacionesEntidadController {
 
     private final AsignacionesService asignacionesService;
+    private final EntidadesBeneficiariasService entidadesBeneficiariasService;
 
-    public DonacionesEntidadController(AsignacionesService asignacionesService) {
+    public DonacionesEntidadController(AsignacionesService asignacionesService,
+                                       EntidadesBeneficiariasService entidadesBeneficiariasService) {
         this.asignacionesService = asignacionesService;
+        this.entidadesBeneficiariasService = entidadesBeneficiariasService;
     }
 
     // http://localhost:8080/api/entidades-beneficiarias/4/donaciones?estado=ASIGNACION_REALIZADA&estado=EN_TRASLADO&page=0&size=20 -> GET
@@ -43,7 +50,15 @@ public class DonacionesEntidadController {
             @PathVariable Long id,
             @Parameter(description = "Filtra por estado; se puede repetir") @RequestParam(name = "estado", required = false) List<TipoEstado> estados,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "20") int size,
+            JwtAuthenticationToken autenticacion) {
+        if (!IdentidadAutenticada.esAdmin(autenticacion)) {
+            EntidadBeneficiaria propia = entidadesBeneficiariasService
+                    .obtenerPorIdentidad(autenticacion.getToken().getSubject());
+            if (propia == null || !id.equals(propia.getId())) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+        }
         return asignacionesService.obtenerDonacionesDeEntidad(id, estados, page, size)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());

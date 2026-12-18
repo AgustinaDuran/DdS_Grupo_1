@@ -115,9 +115,11 @@ public class DonacionesService {
         return donacionesSegmentadas;
     }
 
+    @Transactional
     public void eliminarDonacionPorId(Long id) {
-        log.info("Donación {} eliminada", id);
+        resultadosRepository.deleteByDonacionId(id);
         donacionesRepository.deleteById(id);
+        log.info("Donación {} eliminada", id);
     }
     
     @Transactional
@@ -138,6 +140,10 @@ public class DonacionesService {
 
     private Donacion cambiarEstadoDonacion(Donacion donacion, ActualizarDonacionDTO datosActualizacion) {
         TipoEstado nuevoEstado = datosActualizacion.getTipoEstado();
+        if (nuevoEstado == TipoEstado.ENTREGADA) {
+            throw new TransicionEstadoInvalidaException(
+                    "La entrega debe confirmarse desde Logística para registrar las notificaciones e Incentivos.");
+        }
         // Se guarda antes del switch: después, getEstadoDonacion() ya devuelve el estado nuevo.
         TipoEstado anterior = donacion.getEstadoDonacion() != null ? donacion.getEstadoDonacion().getEstado() : null;
         if (!donacion.esEstadoValido(nuevoEstado)) {

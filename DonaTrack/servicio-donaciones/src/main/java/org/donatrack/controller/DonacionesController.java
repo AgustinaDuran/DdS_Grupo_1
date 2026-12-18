@@ -55,7 +55,7 @@ public class DonacionesController {
         }
     }
 
-    // TODO flujo 1: pasar a ASIGNACION_REALIZADA o a VENCIDA es solo para el rol ADMIN.
+    // Los estados de entrega se sincronizan desde Logística para no omitir notificaciones ni Incentivos.
     @PatchMapping("/{id}")
     public ResponseEntity<DonacionDTO> actualizarDonacion(@PathVariable Long id, @RequestBody ActualizarDonacionDTO datosActualizacion) {
         Donacion donacion = donacionesService.actualizarDonacion(id, datosActualizacion);
