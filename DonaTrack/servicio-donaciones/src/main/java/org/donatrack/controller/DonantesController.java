@@ -45,10 +45,21 @@ public class DonantesController {
         return ResponseEntity.status(HttpStatus.CREATED).body(new DonanteDTO(donante));
     }
 
+    /**
+     * Importación masiva por CSV. Con 20.000 filas tarda varios minutos, así que corre en segundo plano:
+     * responde 202 con el id y el avance se consulta en GET /importaciones/{id}.
+     */
     @PostMapping(value = "/importaciones", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ImportacionCsvResultadoDTO> importarDonantes(@RequestParam("file") MultipartFile file) {
-        ImportacionCsvResultadoDTO resultado = donantesService.importarDonantesMasivo(file);
-        return ResponseEntity.ok(resultado);
+        ImportacionCsvResultadoDTO resultado = donantesService.iniciarImportacion(file);
+        return ResponseEntity.status(resultado.getId() == null ? HttpStatus.OK : HttpStatus.ACCEPTED).body(resultado);
+    }
+
+    @GetMapping("/importaciones/{id}")
+    public ResponseEntity<ImportacionCsvResultadoDTO> estadoImportacion(@PathVariable String id) {
+        return donantesService.consultarImportacion(id)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     /** Donante de la cuenta que inició sesión (claim "sub" de Keycloak). */

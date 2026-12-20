@@ -85,15 +85,15 @@ public class DonantesService {
     private Donante registrar(CrearDonanteDTO nuevoDonante, boolean verificarDuplicado) {
         boolean usuarioNuevo = nuevoDonante.getUsuarioId() == null;
         String keycloakUserId = null;
-        String contrasenaGenerada = null;
+        String email = null;
+        String contrasenaTemporal = null;
         if (usuarioNuevo) {
-            String email = emailDe(nuevoDonante);
-            String contrasenaTemporal = nuevoDonante.getContrasenaTemporal();
-            // Si la administración no definió una contraseña temporal (siempre pasa en el CSV),
-            // se genera una aleatoria y se envía en el mail de bienvenida.
+            email = emailDe(nuevoDonante);
+            contrasenaTemporal = nuevoDonante.getContrasenaTemporal();
+            // Si no llegó una contraseña temporal (siempre pasa en el CSV), se genera una aleatoria.
+            // En los dos casos viaja en el mail de bienvenida junto con el usuario.
             if (contrasenaTemporal == null || contrasenaTemporal.isBlank()) {
-                contrasenaGenerada = generarContrasenaTemporal();
-                contrasenaTemporal = contrasenaGenerada;
+                contrasenaTemporal = generarContrasenaTemporal();
             }
             validarCuentaNueva(email, contrasenaTemporal);
             if (verificarDuplicado && buscarPorEmail(email).isPresent()) {
@@ -107,7 +107,7 @@ public class DonantesService {
             Donante guardado = crearYGuardar(nuevoDonante, keycloakUserId);
             if (usuarioNuevo) {
                 notificacionesClient.enviar(destinatarioResolver.paraDonante(guardado,
-                        mensajeDeBienvenida(contrasenaGenerada)));
+                        mensajeDeBienvenida(email, contrasenaTemporal)));
             }
             return guardado;
         } catch (RuntimeException exception) {
@@ -294,14 +294,24 @@ public class DonantesService {
     }
 
     public ImportacionCsvResultadoDTO importarDonantesMasivo(MultipartFile archivo) {
-    return importacionDonantesService.generarDonantesDesdeCSV(archivo);
-}
+        return importacionDonantesService.generarDonantesDesdeCSV(archivo);
+    }
+
+    /** Arranca la importación en segundo plano; el estado se consulta con consultarImportacion(id). */
+    public ImportacionCsvResultadoDTO iniciarImportacion(MultipartFile archivo) {
+        return importacionDonantesService.iniciarImportacion(archivo);
+    }
+
+    public Optional<ImportacionCsvResultadoDTO> consultarImportacion(String id) {
+        return importacionDonantesService.consultarImportacion(id);
+    }
 
     /**
      * Índice email (normalizado) -> Donante, construido en una sola pasada. Lo usa la
      * importación masiva por CSV para resolver el upsert por email en O(1) por fila,
      * evitando un escaneo lineal por cada registro del archivo.
      */
+    @Transactional(readOnly = true) // la importación corre en otro hilo, sin la sesión abierta de la request
     public Map<String, Donante> indexarPorEmail() {
         Map<String, Donante> indice = new HashMap<>();
         for (Donante donante : donantesRepository.findAll()) {
@@ -403,12 +413,11 @@ public class DonantesService {
                 : donante.getContactoDTOPredeterminado().getValor();
     }
 
-    private String mensajeDeBienvenida(String contrasenaGenerada) {
-        String credencial = contrasenaGenerada == null
-                ? "la contraseña temporal que te entregó la administración"
-                : "la contraseña temporal " + contrasenaGenerada;
-        return "Bienvenido a DonaTrack. Ya podés ingresar en " + frontendUrl + "/login con tu correo y "
-                + credencial + ". En el primer ingreso se te va a pedir que la cambies.";
+    /** Mail de alta: lleva el usuario (el correo) y la contraseña temporal con la que se creó la cuenta. */
+    String mensajeDeBienvenida(String usuario, String contrasenaTemporal) {
+        return "¡Bienvenido/a a DonaTrack! Ya podés ingresar en " + frontendUrl + "/login con estos datos. "
+                + "Usuario: " + usuario + " · Contraseña temporal: " + contrasenaTemporal + ". "
+                + "En el primer ingreso se te va a pedir que la cambies.";
     }
 
     private static final String ALFABETO_CONTRASENA = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";

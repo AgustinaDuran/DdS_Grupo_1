@@ -17,7 +17,7 @@ public class JobAsignacion {
         this.coordinadorAsignacion = coordinadorAsignacion;
     }
 
-    @Scheduled(cron = "${donaciones.asignacion.cron:0 0 3 * * ?}")
+    @Scheduled(cron = "${donaciones.asignacion.cron:0/30 * * * * ?}")
     public void ejecutarAsignaciones() {
         log.info("Inicio del cálculo de rankings de asignación (origen=SCHEDULER)");
         long inicio = System.currentTimeMillis();
@@ -27,7 +27,7 @@ public class JobAsignacion {
                     procesadas, System.currentTimeMillis() - inicio);
         } catch (Exception e) {
             // Sin este catch, Spring sólo deja un error genérico del scheduler y la falla pasa desapercibida.
-            log.error("Asignación nocturna falló tras {} ms", System.currentTimeMillis() - inicio, e);
+            log.error("Asignación programada falló tras {} ms", System.currentTimeMillis() - inicio, e);
         }
     }
 }

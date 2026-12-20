@@ -348,7 +348,37 @@
             },
             "url": "{{donacionesUrl}}/api/donantes/importaciones"
           },
-          "description": "Si Postman no encuentra el archivo, seleccionar manualmente docs/postman/donantes-import.csv en el campo file. El endpoint hace upsert por email."
+          "description": "Si Postman no encuentra el archivo, seleccionar manualmente docs/postman/donantes-import.csv en el campo file. El endpoint hace upsert por email. La importación corre en segundo plano: responde 202 con el id y el avance se consulta en el request siguiente.",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"importación aceptada\",()=>pm.expect(pm.response.code).to.be.oneOf([200,202])); const r=pm.response.json(); if(r.id) pm.collectionVariables.set(\"importacionId\",r.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar avance de la importación",
+          "request": {
+            "method": "GET",
+            "url": "{{donacionesUrl}}/api/donantes/importaciones/{{importacionId}}"
+          },
+          "description": "Mientras estado sea EN_CURSO, el runner repite este request. Termina en FINALIZADA (o FALLIDA) con creados, actualizados y errores.",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r=pm.response.json(); if(r.estado===\"EN_CURSO\"){ const t=Date.now(); while(Date.now()-t<1500){} pm.execution.setNextRequest(pm.info.requestName); } else { pm.test(\"importación terminada\",()=>pm.expect(r.estado).to.eql(\"FINALIZADA\")); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
         },
         {
           "name": "Verificar importación y guardar donanteImportadoId",

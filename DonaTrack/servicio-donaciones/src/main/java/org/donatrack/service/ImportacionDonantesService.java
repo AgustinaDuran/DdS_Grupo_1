@@ -1,10 +1,22 @@
 package org.donatrack.service;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.donatrack.controller.dto.Donantes.ContactoDTO;
 import org.donatrack.controller.dto.Donantes.CrearDonanteDTO;
@@ -18,63 +30,150 @@ import org.donatrack.dominio.usuario.RolUsuario;
 import org.donatrack.dominio.usuario.organizacion.Organizacion;
 import org.donatrack.dominio.usuario.persona.Persona;
 import org.donatrack.dominio.usuario.persona.TipoDocumento;
+import org.donatrack.service.excepciones.TransicionEstadoInvalidaException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
  * Importación masiva de personas donantes desde un archivo CSV (Entrega 1).
  *
- * <p>Cada línea representa una persona donante (HUMANA o JURIDICA). El procesamiento es
- * sincrónico y en streaming: se lee el archivo línea por línea y se resuelve un upsert por
- * email (si el email ya existe se actualiza, si no se crea). Para que la resolución sea
- * eficiente sobre archivos grandes (10.000+ filas) se construye una única vez un índice
- * email -> donante y se lo mantiene actualizado a medida que se crean nuevos registros.</p>
+ * <p>Cada línea representa una persona donante (HUMANA o JURIDICA) y se resuelve con un upsert por
+ * email (si el email ya existe se actualiza, si no se crea la cuenta en Keycloak y se le mandan las
+ * credenciales). Para que la resolución sea eficiente sobre archivos grandes se construye una única
+ * vez un índice email -> donante y se lo mantiene actualizado a medida que se crean registros.</p>
+ *
+ * <p>Con 20.000 filas el proceso tarda varios minutos (cada cuenta nueva pasa por Keycloak), así que
+ * corre en segundo plano: {@link #iniciarImportacion} devuelve enseguida un id y el front consulta el
+ * avance con {@link #consultarImportacion}. Las filas se procesan con varios hilos; las que comparten
+ * email van en orden, una detrás de otra, para que el upsert dé el mismo resultado que en serie.</p>
  */
 @Service
 public class ImportacionDonantesService {
 
     private static final Logger log = LoggerFactory.getLogger(ImportacionDonantesService.class);
-    // Cada cuántas líneas se loguea el avance (el archivo de prueba tiene 20.000 filas).
-    private static final int LINEAS_POR_AVANCE = 1000;
+    // Cada cuántas filas se loguea el avance (el archivo de prueba tiene 20.000 filas).
+    private static final int FILAS_POR_AVANCE = 1000;
+    // Importaciones terminadas que se guardan en memoria para que el front pueda mostrar el resultado.
+    private static final int IMPORTACIONES_GUARDADAS = 10;
     private static final String MEDIO_EMAIL = "MAIL";
     private static final String MEDIO_TELEFONO = "SMS";
     private static final int COLUMNAS_ESPERADAS = 6;
 
     private final DonantesService donantesService;
     private final UsuariosService usuariosService;
+    private final TransactionOperations transacciones;
+    private final int hilos;
+    private final Map<String, ImportacionCsvResultadoDTO> importaciones = new ConcurrentHashMap<>();
+    // Una importación por vez: dos en paralelo competirían por Keycloak y por los mismos correos.
+    private final ExecutorService coordinador = Executors.newSingleThreadExecutor(
+            tarea -> nombrarHilo(new Thread(tarea), "importacion-csv"));
 
-    public ImportacionDonantesService(DonantesService donantesService, UsuariosService usuariosService) {
-        this.donantesService = donantesService;
-        this.usuariosService = usuariosService;
+    @Autowired
+    public ImportacionDonantesService(DonantesService donantesService, UsuariosService usuariosService,
+                                      PlatformTransactionManager transactionManager,
+                                      @Value("${donaciones.importacion.hilos:4}") int hilos) {
+        this(donantesService, usuariosService, new TransactionTemplate(transactionManager), hilos);
     }
 
+    ImportacionDonantesService(DonantesService donantesService, UsuariosService usuariosService,
+                               TransactionOperations transacciones, int hilos) {
+        this.donantesService = donantesService;
+        this.usuariosService = usuariosService;
+        this.transacciones = transacciones;
+        this.hilos = Math.max(1, hilos);
+    }
+
+    /**
+     * Arranca la importación en segundo plano y devuelve su estado inicial (con el id para consultarla).
+     * El archivo se copia en memoria: el temporal del multipart se borra cuando termina la request.
+     */
+    public ImportacionCsvResultadoDTO iniciarImportacion(MultipartFile archivo) {
+        if (archivo == null || archivo.isEmpty()) {
+            log.warn("Importación CSV rechazada: archivo vacío o no provisto");
+            ImportacionCsvResultadoDTO vacio = new ImportacionCsvResultadoDTO();
+            vacio.registrarError(0, "El archivo está vacío o no fue provisto.");
+            return vacio;
+        }
+        if (importaciones.values().stream().anyMatch(ImportacionCsvResultadoDTO::estaEnCurso)) {
+            throw new TransicionEstadoInvalidaException(
+                    "Ya hay una importación en curso. Esperá a que termine para subir otro archivo.");
+        }
+        byte[] contenido;
+        try {
+            contenido = archivo.getBytes();
+        } catch (IOException e) {
+            throw new IllegalArgumentException("No se pudo leer el archivo: " + e.getMessage());
+        }
+
+        ImportacionCsvResultadoDTO resultado = new ImportacionCsvResultadoDTO(UUID.randomUUID().toString());
+        resultado.iniciar(contarFilas(contenido));
+        olvidarImportacionesViejas();
+        importaciones.put(resultado.getId(), resultado);
+        log.info("Importación CSV {} encolada: archivo={}, bytes={}, filas={}",
+                resultado.getId(), archivo.getOriginalFilename(), contenido.length, resultado.getTotalFilas());
+
+        coordinador.submit(() -> {
+            try {
+                procesar(new ByteArrayInputStream(contenido), resultado);
+                resultado.finalizar();
+            } catch (RuntimeException e) {
+                log.error("Importación CSV {} interrumpida", resultado.getId(), e);
+                resultado.fallar("La importación se interrumpió: " + e.getMessage());
+            }
+        });
+        return resultado;
+    }
+
+    public Optional<ImportacionCsvResultadoDTO> consultarImportacion(String id) {
+        return Optional.ofNullable(importaciones.get(id));
+    }
+
+    /** Versión sincrónica (la usan los tests): procesa todo el archivo y devuelve el resultado final. */
     public ImportacionCsvResultadoDTO generarDonantesDesdeCSV(MultipartFile archivo) {
         ImportacionCsvResultadoDTO resultado = new ImportacionCsvResultadoDTO();
-
         if (archivo == null || archivo.isEmpty()) {
             log.warn("Importación CSV rechazada: archivo vacío o no provisto");
             resultado.registrarError(0, "El archivo está vacío o no fue provisto.");
             return resultado;
         }
+        try {
+            procesar(archivo.getInputStream(), resultado);
+        } catch (IOException e) {
+            log.error("Importación CSV: error de lectura del archivo", e);
+            resultado.registrarError(0, "No se pudo leer el archivo: " + e.getMessage());
+        }
+        return resultado;
+    }
 
+    private void procesar(InputStream contenido, ImportacionCsvResultadoDTO resultado) {
         long inicio = System.currentTimeMillis();
-        log.info("Importación CSV iniciada: archivo={}, bytes={}", archivo.getOriginalFilename(), archivo.getSize());
+        // email -> id del donante. Con ids (y no entidades) cada fila relee su donante en su propia
+        // transacción: en un hilo de fondo no hay sesión abierta para la carga diferida.
+        Map<String, Long> indice = new ConcurrentHashMap<>();
+        donantesService.indexarPorEmail().forEach((email, donante) -> indice.put(email, donante.getId()));
 
-        Map<String, Donante> indice = donantesService.indexarPorEmail();
-
-        try (BufferedReader lector = new BufferedReader(
-                new InputStreamReader(archivo.getInputStream(), StandardCharsets.UTF_8))) {
-
+        ExecutorService trabajadores = Executors.newFixedThreadPool(hilos,
+                tarea -> nombrarHilo(new Thread(tarea), "importacion-csv-fila"));
+        AtomicInteger hechas = new AtomicInteger();
+        try (BufferedReader lector = new BufferedReader(new InputStreamReader(contenido, StandardCharsets.UTF_8))) {
             String encabezado = lector.readLine();
             if (encabezado == null) {
                 log.warn("Importación CSV rechazada: sin encabezado ni datos");
                 resultado.registrarError(0, "El archivo no contiene encabezado ni datos.");
-                return resultado;
+                return;
             }
             char separador = detectarSeparador(encabezado);
 
+            // La última tarea de cada email: la siguiente fila con ese email se encadena detrás.
+            Map<String, CompletableFuture<Void>> ultimaPorEmail = new HashMap<>();
+            List<CompletableFuture<Void>> tareas = new ArrayList<>();
             String linea;
             int numeroLinea = 1; // el encabezado es la línea 1
             while ((linea = lector.readLine()) != null) {
@@ -82,48 +181,100 @@ public class ImportacionDonantesService {
                 if (linea.isBlank()) {
                     continue;
                 }
-                procesarLinea(linea, separador, numeroLinea, indice, resultado);
-                if (numeroLinea % LINEAS_POR_AVANCE == 0) {
-                    log.info("Importación CSV: procesadas {} líneas", numeroLinea);
+                DonanteImportadoDTO fila;
+                try {
+                    fila = parsear(linea, separador);
+                } catch (RuntimeException e) {
+                    registrarError(resultado, numeroLinea, e);
+                    continue;
                 }
+                String email = fila.getEmail().trim().toLowerCase();
+                int lineaDeLaFila = numeroLinea;
+                CompletableFuture<Void> anterior =
+                        ultimaPorEmail.getOrDefault(email, CompletableFuture.completedFuture(null));
+                CompletableFuture<Void> tarea = anterior.thenRunAsync(() -> {
+                    procesarFila(fila, email, lineaDeLaFila, indice, resultado);
+                    int total = hechas.incrementAndGet();
+                    if (total % FILAS_POR_AVANCE == 0) {
+                        log.info("Importación CSV: {} filas procesadas", total);
+                    }
+                }, trabajadores);
+                ultimaPorEmail.put(email, tarea);
+                tareas.add(tarea);
             }
+            CompletableFuture.allOf(tareas.toArray(CompletableFuture[]::new)).join();
         } catch (IOException e) {
             log.error("Importación CSV: error de lectura del archivo", e);
             resultado.registrarError(0, "No se pudo leer el archivo: " + e.getMessage());
+        } finally {
+            trabajadores.shutdown();
         }
 
         log.info("Importación CSV finalizada: creados={}, actualizados={}, errores={}, duracionMs={}",
-                resultado.getCreados(), resultado.getActualizados(), resultado.getErrores().size(),
+                resultado.getCreados(), resultado.getActualizados(), resultado.getCantidadErrores(),
                 System.currentTimeMillis() - inicio);
-        return resultado;
     }
 
-    private void procesarLinea(String linea, char separador, int numeroLinea,
-                               Map<String, Donante> indice, ImportacionCsvResultadoDTO resultado) {
+    /** Nunca lanza: un error en una fila se registra y no frena a las demás. */
+    private void procesarFila(DonanteImportadoDTO fila, String email, int numeroLinea,
+                              Map<String, Long> indice, ImportacionCsvResultadoDTO resultado) {
         try {
-            DonanteImportadoDTO fila = parsear(linea, separador);
-            String email = fila.getEmail().trim().toLowerCase();
-
-            Donante existente = indice.get(email);
+            Long existente = indice.get(email);
             if (existente != null) {
-                actualizarDonante(existente, fila);
+                transacciones.executeWithoutResult(estado -> actualizarDonante(existente, fila));
                 resultado.registrarActualizado();
             } else {
-                Donante creado = generarDonante(fila);   // extraído a método propio
-                indice.put(email, creado);
+                Donante creado = transacciones.execute(estado -> generarDonante(fila));
+                if (creado != null && creado.getId() != null) {
+                    indice.put(email, creado.getId());
+                }
                 resultado.registrarCreado();
             }
-        } catch (Exception e) {
-            // Sólo número de línea y motivo: la fila tiene datos personales (email, documento, teléfono).
-            log.warn("Importación CSV: línea {} con error: {}", numeroLinea, e.getMessage());
-            resultado.registrarError(numeroLinea, e.getMessage());
+        } catch (RuntimeException e) {
+            registrarError(resultado, numeroLinea, e);
         }
+    }
+
+    private static void registrarError(ImportacionCsvResultadoDTO resultado, int numeroLinea, Exception e) {
+        // Sólo número de línea y motivo: la fila tiene datos personales (email, documento, teléfono).
+        log.warn("Importación CSV: línea {} con error: {}", numeroLinea, e.getMessage());
+        resultado.registrarError(numeroLinea, e.getMessage());
     }
 
     private Donante generarDonante(DonanteImportadoDTO fila) {
         Donante creado = donantesService.registrarDonanteImportado(mapearACrearDonanteDTO(fila));
+        // Dentro de la misma transacción del alta: el teléfono se guarda junto con el donante.
         agregarTelefono(creado.getDatosUsuario(), fila.getTelefono());
         return creado;
+    }
+
+    private static int contarFilas(byte[] contenido) {
+        int lineas = 0;
+        boolean hayTexto = false;
+        for (byte b : contenido) {
+            if (b == '\n') {
+                if (hayTexto) lineas++;
+                hayTexto = false;
+            } else if (b != '\r' && b != ' ' && b != '\t') {
+                hayTexto = true;
+            }
+        }
+        if (hayTexto) lineas++;
+        return Math.max(lineas - 1, 0); // sin el encabezado
+    }
+
+    private void olvidarImportacionesViejas() {
+        if (importaciones.size() < IMPORTACIONES_GUARDADAS) return;
+        importaciones.values().stream()
+                .filter(importacion -> !importacion.estaEnCurso())
+                .min((a, b) -> a.getInicio().compareTo(b.getInicio()))
+                .ifPresent(masVieja -> importaciones.remove(masVieja.getId()));
+    }
+
+    private static Thread nombrarHilo(Thread hilo, String nombre) {
+        hilo.setName(nombre + "-" + hilo.getId());
+        hilo.setDaemon(true);
+        return hilo;
     }
 
     private DonanteImportadoDTO parsear(String linea, char separador) {
@@ -184,8 +335,11 @@ public class ImportacionDonantesService {
 
     /**
      * Actualiza y persiste los datos del donante existente. El email, clave del upsert, no se modifica.
+     * Relee el donante dentro de la transacción de la fila.
      */
-    private void actualizarDonante(Donante existente, DonanteImportadoDTO fila) {
+    private void actualizarDonante(Long donanteId, DonanteImportadoDTO fila) {
+        Donante existente = donantesService.obtenerDonantePorId(donanteId)
+                .orElseThrow(() -> new IllegalStateException("El donante del correo ya no existe."));
         DatosUsuario datos = existente.getDatosUsuario();
         if (datos instanceof Persona persona) {
             String[] nombreApellido = separarNombreApellido(fila.getNombreRazonSocial());
