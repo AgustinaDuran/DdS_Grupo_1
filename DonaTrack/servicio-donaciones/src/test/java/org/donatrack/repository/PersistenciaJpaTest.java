@@ -57,6 +57,8 @@ class PersistenciaJpaTest {
         assertThat(guardada.getDonante().getId()).isEqualTo(donante.getId());
         assertThat(guardada.getItemBienes()).hasSize(1);
         assertThat(guardada.getEstadoDonacion().getEstado().name()).isEqualTo("EN_DEPOSITO");
+        // @PrePersist: toda donación nueva sale con su código de seguimiento.
+        assertThat(guardada.getCodigoSeguimiento()).hasSize(10);
     }
 
     @Test

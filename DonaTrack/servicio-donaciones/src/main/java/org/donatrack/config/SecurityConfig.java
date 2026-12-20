@@ -28,11 +28,16 @@ public class SecurityConfig {
                             .hasAnyRole("ENTIDAD", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/entidades-beneficiarias/*/donaciones")
                             .hasAnyRole("ENTIDAD", "ADMIN")
+                        // Seguimiento público por código. Va antes de la regla de /api/donaciones/**:
+                        // el resto de las donaciones solo se lee con sesión (antes se podían ver todas
+                        // probando números).
+                        .requestMatchers(HttpMethod.GET, "/api/donaciones/seguimiento/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/donaciones/**")
+                            .hasAnyRole("ADMIN", "DONANTE", "ENTIDAD")
                         .requestMatchers(HttpMethod.GET,
                                 "/api/categorias/**",
                                 "/api/subcategorias/**",
-                                "/api/entidades-beneficiarias/**",
-                                "/api/donaciones/**").permitAll()
+                                "/api/entidades-beneficiarias/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/donantes/por-identidad/**")
                             .hasAnyRole("DONANTE", "ADMIN")
                         // Alta del propio donante tras el primer ingreso con Google. Tiene que ir antes de

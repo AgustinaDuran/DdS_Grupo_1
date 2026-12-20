@@ -55,6 +55,11 @@ public class Donacion {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // Código público de seguimiento (ver CodigoSeguimiento). Las donaciones anteriores a esta
+    // columna lo reciben al arrancar el servicio (CodigoSeguimientoInicializador).
+    @Column(name = "codigo_seguimiento", unique = true, length = 12)
+    private String codigoSeguimiento;
+
     protected Donacion() {
         this.itemBienes = new ArrayList<>();
     }
@@ -80,6 +85,18 @@ public class Donacion {
 
     public void setId(Long id) {
         this.id = id;
+    }
+
+    public String getCodigoSeguimiento() {
+        return codigoSeguimiento;
+    }
+
+    /** Asigna un código si todavía no tiene. Corre solo al insertar la donación. */
+    @PrePersist
+    public void asignarCodigoSeguimiento() {
+        if (codigoSeguimiento == null) {
+            codigoSeguimiento = CodigoSeguimiento.generar();
+        }
     }
 
     public EntidadBeneficiaria getEntidadAEntregar() {

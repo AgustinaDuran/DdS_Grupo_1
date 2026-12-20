@@ -237,12 +237,12 @@ public class LogisticaPollingScheduler {
     }
 
     private String urlSeguimiento(Donacion donacion) {
-        return seguimientoUrl + "?id=" + donacion.getId();
+        return seguimientoUrl + "?codigo=" + donacion.getCodigoSeguimiento();
     }
 
     private void notificarInicioRuta(Donacion donacion, EntregaResponse entrega) {
         String mensaje = "La donación #" + donacion.getId() + " salió del depósito en el camión "
-                + entrega.getPatenteCamion() + ". Número de seguimiento: " + donacion.getId()
+                + entrega.getPatenteCamion() + ". Código de seguimiento: " + donacion.getCodigoSeguimiento()
                 + ". Seguila en " + urlSeguimiento(donacion);
         EntidadBeneficiaria entidad = donacion.getEntidadAEntregar();
         if (entidad != null) {

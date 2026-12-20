@@ -256,7 +256,11 @@ CREATE TABLE `donaciones_segmentadas` (
   `entidad_beneficiaria_id` bigint DEFAULT NULL,
   `estado_actual_id` bigint DEFAULT NULL,
   `subcategoria_id` bigint DEFAULT NULL,
+  -- Código público de seguimiento. Las filas de prueba lo reciben al arrancar servicio-donaciones
+  -- (CodigoSeguimientoInicializador).
+  `codigo_seguimiento` varchar(12) DEFAULT NULL,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `UK_donaciones_codigo_seguimiento` (`codigo_seguimiento`),
   KEY `FKsoi34j01o1n26h170aman4wb5` (`donante_id`),
   KEY `FK3o3ugxboom26fr7yyllkstm8a` (`entidad_beneficiaria_id`),
   KEY `FKqmfr95i4hdg0iy0nus1ya6qvg` (`estado_actual_id`),

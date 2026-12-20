@@ -3,6 +3,7 @@ package org.donatrack.repository;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.donatrack.dominio.categoria.Subcategoria;
 import org.donatrack.dominio.donacion.Donacion;
 import org.donatrack.dominio.donacion.TipoEstado;
@@ -39,6 +40,12 @@ public interface DonacionesRepository extends JpaRepository<Donacion, Long> {
     Page<Donacion> buscarPorEstado(@Param("estado") TipoEstado estado,
                                    @Param("subcategoriaId") Long subcategoriaId,
                                    Pageable pageable);
+
+    // Seguimiento público por código (ver CodigoSeguimiento).
+    Optional<Donacion> findByCodigoSeguimiento(String codigoSeguimiento);
+
+    // Donaciones creadas antes de que existiera el código; las completa CodigoSeguimientoInicializador.
+    List<Donacion> findByCodigoSeguimientoIsNull();
 
     // Donaciones asignadas a una entidad, paginadas.
     Page<Donacion> findByEntidadAEntregarId(Long entidadId, Pageable pageable);

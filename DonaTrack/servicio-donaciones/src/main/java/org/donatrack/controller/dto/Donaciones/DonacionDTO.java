@@ -14,6 +14,7 @@ import org.donatrack.dominio.entidadBeneficiaria.EntidadBeneficiaria;
 
 public class DonacionDTO {
     private Long id;
+    private String codigoSeguimiento;
     private Long donanteId;
     private String donanteNombre;
     private Long entidadId;
@@ -29,6 +30,7 @@ public class DonacionDTO {
 
     public DonacionDTO(Donacion donacion) {
         this.id = donacion.getId();
+        this.codigoSeguimiento = donacion.getCodigoSeguimiento();
         if (donacion.getDonante() != null) {
             this.donanteId = donacion.getDonante().getId();
             this.donanteNombre = Nombres.deDonante(donacion.getDonante());
@@ -68,6 +70,10 @@ public class DonacionDTO {
 
     public Long getId() {
         return id;
+    }
+
+    public String getCodigoSeguimiento() {
+        return codigoSeguimiento;
     }
 
     public Long getDonanteId() {

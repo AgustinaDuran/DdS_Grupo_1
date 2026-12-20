@@ -3,6 +3,7 @@ import org.donatrack.controller.dto.Donaciones.ActualizarDonacionDTO;
 import org.donatrack.controller.dto.Donaciones.CrearDonacionDTO;
 import org.donatrack.controller.dto.Donaciones.DonacionDTO;
 import org.donatrack.controller.dto.Donaciones.FiltrosDonacionDTO;
+import org.donatrack.controller.dto.Donaciones.SeguimientoDTO;
 import org.donatrack.dominio.donacion.Donacion;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -54,6 +55,17 @@ public class DonacionesController {
             throw new DonacionNoEncontradaException("No existe una donación con el número " + id + ".");
         }
         return ResponseEntity.ok(new DonacionDTO(donacion));
+    }
+
+    // http://localhost:8080/api/donaciones/seguimiento/K7Q2M9XD4P -> GET (público)
+    // Seguimiento sin sesión con el código que llega en los mails. No expone datos de la persona donante.
+    @GetMapping("/seguimiento/{codigo}")
+    public ResponseEntity<SeguimientoDTO> obtenerSeguimiento(@PathVariable String codigo) {
+        Donacion donacion = donacionesService.obtenerDonacionPorCodigoSeguimiento(codigo);
+        if (donacion == null) {
+            throw new DonacionNoEncontradaException("No existe una donación con ese código de seguimiento.");
+        }
+        return ResponseEntity.ok(new SeguimientoDTO(donacion));
     }
 
     // Los estados de entrega se sincronizan desde Logística para no omitir notificaciones ni Incentivos.

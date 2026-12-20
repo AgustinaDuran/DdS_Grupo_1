@@ -82,6 +82,15 @@ public class DonacionesService {
         return donacionesRepository.findById(id).orElse(null);
     }
 
+    // Seguimiento público: acepta el código con minúsculas, espacios o guiones.
+    public Donacion obtenerDonacionPorCodigoSeguimiento(String codigo) {
+        String normalizado = CodigoSeguimiento.normalizar(codigo);
+        if (normalizado.isEmpty()) {
+            return null;
+        }
+        return donacionesRepository.findByCodigoSeguimiento(normalizado).orElse(null);
+    }
+
     public List<Donacion> registrarDonacion(CrearDonacionDTO nuevaDonacion) {
                 if (nuevaDonacion.getDonanteId() == null) {
             throw new IllegalArgumentException("Falta indicar el donante.");
@@ -205,11 +214,12 @@ public class DonacionesService {
         String descripcion = descripcionDonacion(donacion);
         notificacionesClient.enviar(destinatarioResolver.paraEntidad(entidad,
                 "Se te asignó la donación #" + donacion.getId() + " (" + descripcion
-                        + ") en base a tus necesidades. Número de seguimiento: " + donacion.getId() + "."));
+                        + ") en base a tus necesidades. Código de seguimiento: "
+                        + donacion.getCodigoSeguimiento() + "."));
         notificacionesClient.enviar(destinatarioResolver.paraDonante(donacion.getDonante(),
                 "Tu donación #" + donacion.getId() + " (" + descripcion
-                        + ") fue asignada a una entidad beneficiaria. Número de seguimiento: "
-                        + donacion.getId() + "."));
+                        + ") fue asignada a una entidad beneficiaria. Código de seguimiento: "
+                        + donacion.getCodigoSeguimiento() + "."));
     }
 
     private void enviarEntregaALogistica(Donacion donacion, EntidadBeneficiaria entidad) {
