@@ -48,6 +48,13 @@ public class Camion {
         this.activo = true;
     }
 
+    /** Posición del camión en el mapa de seguimiento. */
+    public void ubicarEn(Double latitud, Double longitud, LocalDateTime momento) {
+        this.latitud = latitud;
+        this.longitud = longitud;
+        this.ultimaActualizacionUbicacion = momento;
+    }
+
     public String getPatente() { return patente; }
     public void setPatente(String patente) { this.patente = patente; }
     public Float getCapacidadVolumen() { return capacidadVolumen; }

@@ -17,7 +17,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @RestController
@@ -128,9 +130,27 @@ public class LogisticaController {
     public ResponseEntity<Entrega> consultarEntrega(@PathVariable String id) {
         return ResponseEntity.ok(logisticaService.ConsultarEntrega(id));
     }
+    // ?donacionId=N la usa la página pública de seguimiento del front para encontrar la entrega
+    // de una donación (puede haber más de una si hubo reintentos).
     @GetMapping("/entregas")
-    public ResponseEntity<List<Entrega>> listarEntregas(@RequestParam(required = false) EstadoEntrega estado) {
+    public ResponseEntity<List<Entrega>> listarEntregas(@RequestParam(required = false) EstadoEntrega estado,
+                                                        @RequestParam(required = false) String donacionId) {
+        if (donacionId != null && !donacionId.isBlank()) {
+            return ResponseEntity.ok(logisticaService.buscarEntregas(estado, donacionId, null));
+        }
         return ResponseEntity.ok(logisticaService.listarEntregas(estado));
+    }
+
+    // Ubicación del camión que lleva la entrega, sólo mientras está en traslado (seguimiento público).
+    @GetMapping("/entregas/{id}/ubicacion-camion")
+    public ResponseEntity<Map<String, Object>> ubicacionCamionDeEntrega(@PathVariable String id) {
+        Camion camion = logisticaService.camionEnTrasladoDeEntrega(id);
+        Map<String, Object> ubicacion = new LinkedHashMap<>();
+        ubicacion.put("patente", camion.getPatente());
+        ubicacion.put("latitud", camion.getLatitud());
+        ubicacion.put("longitud", camion.getLongitud());
+        ubicacion.put("ultimaActualizacion", camion.getUltimaActualizacionUbicacion());
+        return ResponseEntity.ok(ubicacion);
     }
  
     @GetMapping("/camiones/{patente}/ruta-activa")

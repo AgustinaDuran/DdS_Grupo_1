@@ -88,14 +88,82 @@ class LogisticaPollingSincronizacionTest {
     }
 
     @Test
-    void ignoraUnaTransicionDeLogisticaQueNoEsValida() {
-        when(broker.listarEntregas()).thenReturn(List.of(entrega("EN_TRASLADO", null)));
+    void unaEntregaPendienteConCamionDejaLaDonacionListaParaEntregar() {
+        EntregaResponse planificada = entrega("PENDIENTE", null);
+        planificada.setPatenteCamion("AB123CD");
+        when(broker.listarEntregas()).thenReturn(List.of(planificada));
+
+        scheduler.sincronizarEventosDeLogistica();
+
+        assertThat(donacion.getEstadoDonacion().getEstado()).isEqualTo(TipoEstado.LISTA_PARA_ENTREGAR);
+        verify(donacionesRepository).save(donacion);
+        verifyNoInteractions(notificacionesClient);
+    }
+
+    @Test
+    void unaEntregaPendienteSinCamionNoCambiaNada() {
+        when(broker.listarEntregas()).thenReturn(List.of(entrega("PENDIENTE", null)));
 
         scheduler.sincronizarEventosDeLogistica();
 
         assertThat(donacion.getEstadoDonacion().getEstado()).isEqualTo(TipoEstado.ASIGNACION_REALIZADA);
         verify(donacionesRepository, never()).save(donacion);
+    }
+
+    @Test
+    void siLogisticaAvanzoVariosPasosEntreConsultasRecorreLosIntermedios() {
+        // Asignada en Donaciones; en Logística la ruta se planificó, salió y se confirmó la
+        // recepción antes del siguiente polling. Antes se descartaba y la donación quedaba trabada.
+        when(broker.listarEntregas()).thenReturn(List.of(entrega("ENTREGADA", "https://fotos/entrega-7.jpg")));
+
+        scheduler.sincronizarEventosDeLogistica();
+
+        assertThat(donacion.getEstadoDonacion().getEstado()).isEqualTo(TipoEstado.ENTREGADA);
+        assertThat(donacion.getHistorialEstados())
+                .extracting(estado -> estado.getEstado())
+                .containsSubsequence(TipoEstado.LISTA_PARA_ENTREGAR, TipoEstado.EN_TRASLADO, TipoEstado.ENTREGADA);
+        assertThat(donacion.getFotoEntrega()).isEqualTo("https://fotos/entrega-7.jpg");
+        verify(donacionesRepository).save(donacion);
+    }
+
+    @Test
+    void unaEntregaNoRecibidaDesdeListaPasaPorEnTraslado() {
+        donacion.setEstadoDonacion(new EstadoListaParaEntregar());
+        when(broker.listarEntregas()).thenReturn(List.of(entrega("NO_RECIBIDA", null)));
+
+        scheduler.sincronizarEventosDeLogistica();
+
+        assertThat(donacion.getEstadoDonacion().getEstado()).isEqualTo(TipoEstado.ENTREGA_FALLIDA);
+        assertThat(donacion.getHistorialEstados())
+                .extracting(estado -> estado.getEstado())
+                .containsSubsequence(TipoEstado.EN_TRASLADO, TipoEstado.ENTREGA_FALLIDA);
+    }
+
+    @Test
+    void ignoraUnaEntregaQueQuedoAtrasDelEstadoLocal() {
+        donacion.setEstadoDonacion(new EstadoEnTraslado());
+        EntregaResponse vieja = entrega("PENDIENTE", null);
+        vieja.setPatenteCamion("AB123CD");
+        when(broker.listarEntregas()).thenReturn(List.of(vieja));
+
+        scheduler.sincronizarEventosDeLogistica();
+
+        assertThat(donacion.getEstadoDonacion().getEstado()).isEqualTo(TipoEstado.EN_TRASLADO);
+        verify(donacionesRepository, never()).save(donacion);
         verifyNoInteractions(notificacionesClient);
+    }
+
+    @Test
+    void pasosHastaCubreLosSaltosDelRecorrido() {
+        assertThat(LogisticaPollingScheduler.pasosHasta(TipoEstado.ASIGNACION_REALIZADA, TipoEstado.EN_TRASLADO))
+                .containsExactly(TipoEstado.LISTA_PARA_ENTREGAR, TipoEstado.EN_TRASLADO);
+        assertThat(LogisticaPollingScheduler.pasosHasta(TipoEstado.EN_TRASLADO, TipoEstado.ENTREGA_FALLIDA))
+                .containsExactly(TipoEstado.ENTREGA_FALLIDA);
+        assertThat(LogisticaPollingScheduler.pasosHasta(TipoEstado.ASIGNACION_REALIZADA, TipoEstado.ENTREGA_FALLIDA))
+                .containsExactly(TipoEstado.LISTA_PARA_ENTREGAR, TipoEstado.EN_TRASLADO, TipoEstado.ENTREGA_FALLIDA);
+        assertThat(LogisticaPollingScheduler.pasosHasta(TipoEstado.ENTREGADA, TipoEstado.EN_TRASLADO)).isEmpty();
+        assertThat(LogisticaPollingScheduler.pasosHasta(TipoEstado.EN_DEPOSITO, TipoEstado.ENTREGADA)).isEmpty();
+        assertThat(LogisticaPollingScheduler.pasosHasta(TipoEstado.ENTREGA_FALLIDA, TipoEstado.ENTREGA_FALLIDA)).isEmpty();
     }
 
     private EntregaResponse entrega(String estado, String fotoUrl) {

@@ -36,6 +36,8 @@ type Camion {
 type RutaReparto {
     id: ID!
     patenteCamion: String!
+    # null mientras la ruta está planificada pero no salió del depósito
+    fechaHoraInicio: String
     entregas: [Entrega!]!
 }
 

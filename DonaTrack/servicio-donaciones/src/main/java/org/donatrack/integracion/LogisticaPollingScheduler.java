@@ -44,8 +44,8 @@ public class LogisticaPollingScheduler {
     private final TransactionTemplate transactionTemplate;
     private final NecesidadesService necesidadesService;
 
-    @Value("${logistica.mapa.url:http://localhost:8080/mapa}")
-    private String mapaUrl;
+    @Value("${donatrack.seguimiento.url:http://localhost:3000/seguimiento}")
+    private String seguimientoUrl;
 
     @Value("${services.admin.contacto.medio:MAIL}")
     private String adminMedio;
@@ -131,9 +131,9 @@ public class LogisticaPollingScheduler {
     }
 
     void procesarEntrega(EntregaResponse entrega) {
-        TipoEstado estadoLogistica = mapearEstado(entrega.getEstado());
+        TipoEstado estadoLogistica = mapearEstado(entrega);
         if (estadoLogistica == null) {
-            return; // PENDIENTE u otros estados sin evento relevante
+            return; // PENDIENTE sin camión u otros estados sin evento relevante
         }
 
         Long donacionId = parsearId(entrega.getDonacionId());
@@ -149,39 +149,101 @@ public class LogisticaPollingScheduler {
         }
 
         EstadoDonacion estadoActual = donacion.getEstadoDonacion();
-        if (estadoActual != null && estadoActual.getEstado() == estadoLogistica) {
+        TipoEstado actual = estadoActual != null ? estadoActual.getEstado() : null;
+        if (actual == estadoLogistica) {
             return; // ya sincronizado / ya notificado
         }
-        if (estadoActual == null || !donacion.esEstadoValido(estadoLogistica)) {
-            log.warn("Donación {}: se ignora estado {} de Logística; transición {} -> {} inválida",
-                    donacionId, estadoLogistica,
-                    estadoActual != null ? estadoActual.getEstado() : null, estadoLogistica);
+
+        // El polling solo ve el estado actual de la entrega: entre dos consultas Logística pudo
+        // avanzar más de un paso (por ejemplo, iniciar la ruta y confirmar la recepción en menos
+        // de un minuto). En vez de descartar el salto, se recorren los estados intermedios para
+        // que la donación nunca quede trabada y la trazabilidad no tenga huecos.
+        List<TipoEstado> pasos = pasosHasta(actual, estadoLogistica);
+        if (pasos.isEmpty()) {
+            log.warn("Donación {}: se ignora estado {} de Logística (estado local {}); la entrega es de un intento anterior",
+                    donacionId, estadoLogistica, actual);
             return;
         }
 
-        log.info("Donación {}: {} -> {} detectado en logística (camión {})", donacionId,
-                estadoActual != null ? estadoActual.getEstado() : null, estadoLogistica, entrega.getPatenteCamion());
-
-        switch (estadoLogistica) {
-            case EN_TRASLADO -> notificarInicioRuta(donacion, entrega);
-            case ENTREGADA -> notificarEntregaExitosa(donacion, entrega);
-            case ENTREGA_FALLIDA -> notificarEntregaFallida(donacion, entrega);
-            default -> { return; }
-        }
-
-        sincronizarEstadoLocal(donacion, estadoLogistica, entrega);
-        if (estadoLogistica == TipoEstado.ENTREGADA) {
-            necesidadesService.registrarEntregaConfirmada(
-                    donacion.getEntidadAEntregar() != null ? donacion.getEntidadAEntregar().getId() : null,
-                    donacion.getSubcategoria() != null ? donacion.getSubcategoria().getId() : null,
-                    donacion.getCantidadTotal(),
-                    donacion.getEstadoDonacion().getDate().toLocalDate());
+        List<Runnable> notificaciones = new ArrayList<>();
+        TipoEstado anterior = actual;
+        for (TipoEstado paso : pasos) {
+            avanzar(donacion, paso, entrega, notificaciones);
+            // Trazabilidad y auditoría de estados. El dashboard de logs filtra por este formato.
+            log.info("Donación {}: {} -> {} (detectado en logística, camión {})",
+                    donacionId, anterior, paso, entrega.getPatenteCamion());
+            anterior = paso;
         }
         donacionesRepository.save(donacion);
+        notificaciones.forEach(Runnable::run);
+    }
+
+    /** Recorrido normal de una donación desde que se asigna hasta que se entrega. */
+    private static final List<TipoEstado> RECORRIDO = List.of(
+            TipoEstado.ASIGNACION_REALIZADA,
+            TipoEstado.LISTA_PARA_ENTREGAR,
+            TipoEstado.EN_TRASLADO,
+            TipoEstado.ENTREGADA);
+
+    /**
+     * Estados que la donación tiene que atravesar para pasar de {@code actual} a {@code destino}.
+     * Vacío si el destino no se alcanza avanzando: el estado local está fuera del recorrido
+     * (en depósito, vencida, entrega fallida) o ya está más adelante que lo que informa Logística.
+     */
+    static List<TipoEstado> pasosHasta(TipoEstado actual, TipoEstado destino) {
+        int desde = RECORRIDO.indexOf(actual);
+        boolean fallida = destino == TipoEstado.ENTREGA_FALLIDA;
+        int hasta = RECORRIDO.indexOf(fallida ? TipoEstado.EN_TRASLADO : destino);
+        if (desde < 0 || hasta < 0 || hasta < desde || (hasta == desde && !fallida)) {
+            return List.of();
+        }
+        List<TipoEstado> pasos = new ArrayList<>(RECORRIDO.subList(desde + 1, hasta + 1));
+        if (fallida) {
+            pasos.add(TipoEstado.ENTREGA_FALLIDA);
+        }
+        return pasos;
+    }
+
+    /**
+     * Aplica un paso a la donación. Las notificaciones se acumulan para enviarlas después de
+     * guardar, así no se avisa de un cambio que no llegó a persistirse.
+     */
+    private void avanzar(Donacion donacion, TipoEstado paso, EntregaResponse entrega, List<Runnable> notificaciones) {
+        switch (paso) {
+            case LISTA_PARA_ENTREGAR -> donacion.siguiente();
+            case EN_TRASLADO -> {
+                donacion.siguiente();
+                notificaciones.add(() -> notificarInicioRuta(donacion, entrega));
+            }
+            case ENTREGADA -> {
+                donacion.siguiente();
+                // La foto la carga la entidad al confirmar la recepción en Logística.
+                if (entrega.getFotoComprobanteUrl() != null) {
+                    donacion.setFotoEntrega(entrega.getFotoComprobanteUrl());
+                }
+                necesidadesService.registrarEntregaConfirmada(
+                        donacion.getEntidadAEntregar() != null ? donacion.getEntidadAEntregar().getId() : null,
+                        donacion.getSubcategoria() != null ? donacion.getSubcategoria().getId() : null,
+                        donacion.getCantidadTotal(),
+                        donacion.getEstadoDonacion().getDate().toLocalDate());
+                notificaciones.add(() -> notificarEntregaExitosa(donacion, entrega));
+            }
+            case ENTREGA_FALLIDA -> {
+                donacion.falloEnEstado(entrega.getMotivoNoRecibida());
+                notificaciones.add(() -> notificarEntregaFallida(donacion, entrega));
+            }
+            default -> throw new IllegalStateException("Paso no soportado en el recorrido de entrega: " + paso);
+        }
+    }
+
+    private String urlSeguimiento(Donacion donacion) {
+        return seguimientoUrl + "?id=" + donacion.getId();
     }
 
     private void notificarInicioRuta(Donacion donacion, EntregaResponse entrega) {
-        String mensaje = "Tu entrega inició su recorrido. Seguila en tiempo real en el mapa: " + mapaUrl + "?camion=" + entrega.getPatenteCamion();
+        String mensaje = "La donación #" + donacion.getId() + " salió del depósito en el camión "
+                + entrega.getPatenteCamion() + ". Número de seguimiento: " + donacion.getId()
+                + ". Seguila en " + urlSeguimiento(donacion);
         EntidadBeneficiaria entidad = donacion.getEntidadAEntregar();
         if (entidad != null) {
             notificacionesClient.enviar(destinatarioResolver.paraEntidad(entidad, mensaje));
@@ -193,7 +255,7 @@ public class LogisticaPollingScheduler {
         String comprobante = "Comprobante de entrega — fecha/hora: "
         + (entrega.getFechaHoraEntrega() != null ? entrega.getFechaHoraEntrega() : "registrada")
         + ", camión responsable: " + entrega.getPatenteCamion() + ".";
-        String mensaje = "La donación fue entregada correctamente. " + comprobante;
+        String mensaje = "La donación #" + donacion.getId() + " fue entregada correctamente. " + comprobante;
         EntidadBeneficiaria entidad = donacion.getEntidadAEntregar();
         if (entidad != null) {
             notificacionesClient.enviar(destinatarioResolver.paraEntidad(entidad, mensaje));
@@ -242,7 +304,8 @@ public class LogisticaPollingScheduler {
 
     private void notificarEntregaFallida(Donacion donacion, EntregaResponse entrega) {
         String motivo = entrega.getMotivoNoRecibida() != null ? entrega.getMotivoNoRecibida() : "motivo no especificado";
-        String mensaje = "La entrega no pudo concretarse (" + motivo + "). El caso será revisado.";
+        String mensaje = "La entrega de la donación #" + donacion.getId() + " no pudo concretarse ("
+                + motivo + "). El caso será revisado.";
         EntidadBeneficiaria entidad = donacion.getEntidadAEntregar();
         if (entidad != null) {
             notificacionesClient.enviar(destinatarioResolver.paraEntidad(entidad, mensaje));
@@ -259,27 +322,19 @@ public class LogisticaPollingScheduler {
                 List.of(new ContactoNotificacion(adminMedio, adminValor)));
     }
 
-    private void sincronizarEstadoLocal(Donacion donacion, TipoEstado estado, EntregaResponse entrega) {
-        switch (estado) {
-            case EN_TRASLADO, ENTREGADA -> {
-                donacion.siguiente();
-                if (estado == TipoEstado.ENTREGADA) {
-                    // La foto la carga la entidad al confirmar la recepción en Logística.
-                    if (entrega.getFotoComprobanteUrl() != null) {
-                        donacion.setFotoEntrega(entrega.getFotoComprobanteUrl());
-                    }
-                }
-            }
-            case ENTREGA_FALLIDA -> donacion.falloEnEstado(entrega.getMotivoNoRecibida());
-            default -> { }
-        }
-    }
-
-    private TipoEstado mapearEstado(String estadoLogistica) {
+    /**
+     * Estado de la donación que corresponde a la entrega. Una entrega PENDIENTE con camión ya
+     * está en una ruta planificada pero no iniciada: la donación pasa a "Lista para entregar".
+     */
+    static TipoEstado mapearEstado(EntregaResponse entrega) {
+        String estadoLogistica = entrega.getEstado();
         if (estadoLogistica == null) {
             return null;
         }
         return switch (estadoLogistica.toUpperCase()) {
+            case "PENDIENTE" -> entrega.getPatenteCamion() != null && !entrega.getPatenteCamion().isBlank()
+                    ? TipoEstado.LISTA_PARA_ENTREGAR
+                    : null;
             case "EN_TRASLADO" -> TipoEstado.EN_TRASLADO;
             case "ENTREGADA" -> TipoEstado.ENTREGADA;
             case "NO_RECIBIDA" -> TipoEstado.ENTREGA_FALLIDA;

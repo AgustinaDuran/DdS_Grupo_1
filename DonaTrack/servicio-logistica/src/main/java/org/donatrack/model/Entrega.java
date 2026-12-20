@@ -94,10 +94,15 @@ public class Entrega {
         this.estadoPlanificacion = EstadoPlanificacion.ASIGNADA;
     }
 
+    /**
+     * Vuelve la entrega al depósito, disponible para el próximo lote. Pierde el camión: Donaciones
+     * interpreta "pendiente con camión" como ruta planificada (donación lista para entregar).
+     */
     public void liberarPlanificacion() {
         this.estadoPlanificacion = EstadoPlanificacion.DISPONIBLE;
         this.planificacionId = null;
         this.fechaPlanificacion = null;
+        this.patenteCamion = null;
     }
 
     public void asignarCamion(String patenteCamion) {

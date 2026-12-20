@@ -49,6 +49,13 @@ public class LogisticaService {
     @Value("${logistica.planificacion.timeout-ms:1800000}")
     private long timeoutPlanificacionMs;
 
+    // Depósito de DonaTrack (por defecto, la sede Medrano de la UTN): ahí nacen los camiones.
+    @Value("${logistica.deposito.latitud:-34.5986}")
+    private Double depositoLatitud = -34.5986;
+
+    @Value("${logistica.deposito.longitud:-58.4202}")
+    private Double depositoLongitud = -58.4202;
+
     private static final int MAX_ENTREGAS_POR_LOTE = 100;
 
     public LogisticaService(EntregaRepository entregaRepository, CamionRepository camionRepository,
@@ -177,7 +184,12 @@ public class LogisticaService {
                     continue;
                 }
 
-                ruta.getEntregas().forEach(Entrega::confirmarPlanificacion);
+                // Con el camión asignado (aunque la ruta no haya salido) Donaciones pasa la
+                // donación a "Lista para entregar" en el próximo polling.
+                ruta.getEntregas().forEach(entrega -> {
+                    entrega.confirmarPlanificacion();
+                    entrega.asignarCamion(camion.getPatente());
+                });
                 entregaRepository.saveAll(ruta.getEntregas());
                 camion.setRutaActiva(ruta);
                 camionRepository.save(camion);
@@ -352,12 +364,31 @@ public class LogisticaService {
         }
     }
  
+    /**
+     * Un camión nuevo arranca en el depósito, así aparece en el mapa desde el primer momento.
+     * Si la patente pertenece a un camión dado de baja, se lo reactiva con los datos nuevos
+     * (la patente es el id: no puede haber dos documentos con la misma).
+     */
     public Camion crearCamion(CamionDTO dto) {
         String patente = Camion.normalizarPatente(dto.getPatente());
-        if (camionRepository.existsById(patente)) {
+        Camion existente = camionRepository.findById(patente).orElse(null);
+        if (existente != null && Boolean.TRUE.equals(existente.getActivo())) {
             throw new IllegalStateException("Ya existe un camión con patente: " + patente);
         }
-        Camion camion = new Camion(patente, dto.getCapacidadVolumen(), dto.getAltura(), dto.getCapacidadCarga());
+
+        Camion camion;
+        if (existente != null) {
+            camion = existente;
+            camion.setCapacidadVolumen(dto.getCapacidadVolumen());
+            camion.setAltura(dto.getAltura());
+            camion.setCapacidadCarga(dto.getCapacidadCarga());
+            camion.setRutaActiva(null);
+            camion.setActivo(true);
+            log.info("Camión {} reactivado", patente);
+        } else {
+            camion = new Camion(patente, dto.getCapacidadVolumen(), dto.getAltura(), dto.getCapacidadCarga());
+        }
+        camion.ubicarEn(depositoLatitud, depositoLongitud, LocalDateTime.now());
         return camionRepository.save(camion);
     }
  
@@ -394,7 +425,10 @@ public class LogisticaService {
                     entrega.CambiarEstado(EstadoEntrega.NO_RECIBIDA, null, detalle);
                     entregaRepository.save(entrega);
                 } else if (entrega.getEstado() == EstadoEntrega.PENDIENTE) {
+                    // Vuelve a quedar disponible (y sin camión) para el próximo lote; si quedaba
+                    // ASIGNADA, reservarLote no la volvía a tomar nunca.
                     entrega.setOrdenVisita(null);
+                    entrega.liberarPlanificacion();
                     entregaRepository.save(entrega);
                 }
             }
@@ -410,9 +444,7 @@ public class LogisticaService {
         Camion camion = camionRepository.findById(patente)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Camión no encontrado: " + patente));
  
-        camion.setLatitud(latitud);
-        camion.setLongitud(longitud);
-        camion.setUltimaActualizacionUbicacion(LocalDateTime.now());
+        camion.ubicarEn(latitud, longitud, LocalDateTime.now());
         camionRepository.save(camion);
     }
 
@@ -422,6 +454,20 @@ public class LogisticaService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Entrega no encontrada: " + id));
     }
  
+    /**
+     * Camión que lleva la entrega, para mostrarlo en el seguimiento público. Sólo mientras la
+     * entrega está en traslado: antes no salió y después la ubicación ya no tiene que ver con ella.
+     */
+    public Camion camionEnTrasladoDeEntrega(String entregaId) {
+        Entrega entrega = ConsultarEntrega(entregaId);
+        if (entrega.getEstado() != EstadoEntrega.EN_TRASLADO || entrega.getPatenteCamion() == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La entrega " + entregaId + " no está en traslado.");
+        }
+        return camionRepository.findById(entrega.getPatenteCamion())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Camión no encontrado: " + entrega.getPatenteCamion()));
+    }
+
     public RutaReparto ConsultarRutaActiva(String patente) {
         Camion camion = camionRepository.findById(patente)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Camión no encontrado: " + patente));

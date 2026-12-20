@@ -187,7 +187,6 @@ services:
       SERVICES_INCENTIVOS_URL: http://servicio-incentivos:8082
       SERVICES_LOGISTICA_URL: http://servicio-logistica:8083
       SERVICES_LOGISTICA_MOCK_URL: http://servicio-logistica-mock:8088
-      LOGISTICA_MAPA_URL: ${PUBLIC_URL}/mapa
       # Alta de cuentas en Keycloak (registro de entidades) y link del mail de bienvenida.
       SERVICES_KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_REGISTRATION_CLIENT_ID: donatrack-registration

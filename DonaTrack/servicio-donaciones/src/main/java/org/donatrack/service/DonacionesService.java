@@ -27,7 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 public class DonacionesService {
@@ -44,7 +46,6 @@ public class DonacionesService {
     private final LogisticaReintentoService logisticaReintentoService;
     private final DestinatarioResolver destinatarioResolver;
     private final MeterRegistry meterRegistry;
-    private final NecesidadesService necesidadesService;
 
     public DonacionesService(DonacionesRepository donacionesRepository,
                              DonacionesCompletasRepository donacionesCompletasRepository,
@@ -53,7 +54,7 @@ public class DonacionesService {
                              NotificacionesClient notificacionesClient, IncentivosClient incentivosClient,
                              LogisticaReintentoService logisticaReintentoService, DestinatarioResolver destinatarioResolver,
                              ResultadoAsignacionRepository resultadosRepository,
-                             MeterRegistry meterRegistry, NecesidadesService necesidadesService) {
+                             MeterRegistry meterRegistry) {
         this.donacionesRepository = donacionesRepository;
         this.donacionesCompletasRepository = donacionesCompletasRepository;
         this.donantesService = donantesService;
@@ -65,7 +66,6 @@ public class DonacionesService {
         this.destinatarioResolver = destinatarioResolver;
         this.resultadosRepository = resultadosRepository;
         this.meterRegistry = meterRegistry;
-        this.necesidadesService = necesidadesService;
     }
 
     public List<Donacion> obtenerDonaciones(FiltrosDonacionDTO filtrosDonacionDTO) {
@@ -140,9 +140,12 @@ public class DonacionesService {
 
     private Donacion cambiarEstadoDonacion(Donacion donacion, ActualizarDonacionDTO datosActualizacion) {
         TipoEstado nuevoEstado = datosActualizacion.getTipoEstado();
-        if (nuevoEstado == TipoEstado.ENTREGADA) {
+        if (ESTADOS_DE_LOGISTICA.contains(nuevoEstado)) {
+            // Estos estados los origina Logística (planificar ruta, iniciarla, confirmar o rechazar
+            // la recepción) y se detectan por polling (LogisticaPollingScheduler), que es quien
+            // dispara las notificaciones e Incentivos. Cambiarlos a mano los desincroniza.
             throw new TransicionEstadoInvalidaException(
-                    "La entrega debe confirmarse desde Logística para registrar las notificaciones e Incentivos.");
+                    "Ese estado lo informa Logística: planificá o actualizá la entrega desde Logística.");
         }
         // Se guarda antes del switch: después, getEstadoDonacion() ya devuelve el estado nuevo.
         TipoEstado anterior = donacion.getEstadoDonacion() != null ? donacion.getEstadoDonacion().getEstado() : null;
@@ -171,28 +174,8 @@ public class DonacionesService {
                 resultadosRepository.delete(resultado);
                 notificarAsignacion(donacion, entidad);
                 enviarEntregaALogistica(donacion, entidad);
-                donacion.siguiente();
-                break;
-            case LISTA_PARA_ENTREGAR:
-                donacion.siguiente();
-                break;
-            case EN_TRASLADO:
-                // Los eventos de traslado/entrega los origina Logística y se detectan por
-                // polling (LogisticaPollingScheduler); allí se disparan las notificaciones.
-                donacion.siguiente();
-                break;
-            case ENTREGADA:
-                donacion.siguiente();
-                necesidadesService.registrarEntregaConfirmada(
-                        donacion.getEntidadAEntregar() != null ? donacion.getEntidadAEntregar().getId() : null,
-                        donacion.getSubcategoria() != null ? donacion.getSubcategoria().getId() : null,
-                        donacion.getCantidadTotal(),
-                        donacion.getEstadoDonacion().getDate().toLocalDate());
-                break;
-            case ENTREGA_FALLIDA:
-                donacion.falloEnEstado(datosActualizacion.getJustificacionEntregaFallida());
-                log.info("Donación {}: entrega fallida, justificación='{}'",
-                        donacion.getId(), datosActualizacion.getJustificacionEntregaFallida());
+                // Queda en "Asignada" hasta que Logística planifique la ruta: ahí el polling la
+                // pasa a "Lista para entregar".
                 break;
             case VENCIDA:
                 donacion.falloEnEstado();
@@ -204,29 +187,29 @@ public class DonacionesService {
         }
 
         // Sólo llega acá si la transición fue válida (las inválidas lanzan excepción antes).
-        if (nuevoEstado == TipoEstado.ASIGNACION_REALIZADA) {
-            meterRegistry.counter("donatrack.donaciones.transiciones", "estado",
-                    TipoEstado.ASIGNACION_REALIZADA.name()).increment();
-            meterRegistry.counter("donatrack.donaciones.transiciones", "estado",
-                    TipoEstado.LISTA_PARA_ENTREGAR.name()).increment();
-            log.info("Donación {}: {} -> {}", donacion.getId(), anterior, TipoEstado.ASIGNACION_REALIZADA);
-            log.info("Donación {}: {} -> {}", donacion.getId(),
-                    TipoEstado.ASIGNACION_REALIZADA, donacion.getEstadoDonacion().getEstado());
-        } else {
-            meterRegistry.counter("donatrack.donaciones.transiciones", "estado", nuevoEstado.name()).increment();
-            // Trazabilidad y auditoría de estados (Entrega 2). El dashboard de logs filtra por este formato.
-            log.info("Donación {}: {} -> {}", donacion.getId(), anterior, donacion.getEstadoDonacion().getEstado());
-        }
+        meterRegistry.counter("donatrack.donaciones.transiciones", "estado", nuevoEstado.name()).increment();
+        // Trazabilidad y auditoría de estados (Entrega 2). El dashboard de logs filtra por este formato.
+        log.info("Donación {}: {} -> {}", donacion.getId(), anterior, donacion.getEstadoDonacion().getEstado());
 
         return donacion;
     }
 
+    /** Estados que sólo puede informar Logística; por PATCH quedan EN_DEPOSITO, ASIGNACION_REALIZADA y VENCIDA. */
+    private static final Set<TipoEstado> ESTADOS_DE_LOGISTICA = EnumSet.of(
+            TipoEstado.LISTA_PARA_ENTREGAR,
+            TipoEstado.EN_TRASLADO,
+            TipoEstado.ENTREGADA,
+            TipoEstado.ENTREGA_FALLIDA);
+
     private void notificarAsignacion(Donacion donacion, EntidadBeneficiaria entidad) {
         String descripcion = descripcionDonacion(donacion);
         notificacionesClient.enviar(destinatarioResolver.paraEntidad(entidad,
-                "Se te asignó una donación (" + descripcion + ") en base a tus necesidades."));
+                "Se te asignó la donación #" + donacion.getId() + " (" + descripcion
+                        + ") en base a tus necesidades. Número de seguimiento: " + donacion.getId() + "."));
         notificacionesClient.enviar(destinatarioResolver.paraDonante(donacion.getDonante(),
-                "Tu donación (" + descripcion + ") fue asignada a una entidad beneficiaria."));
+                "Tu donación #" + donacion.getId() + " (" + descripcion
+                        + ") fue asignada a una entidad beneficiaria. Número de seguimiento: "
+                        + donacion.getId() + "."));
     }
 
     private void enviarEntregaALogistica(Donacion donacion, EntidadBeneficiaria entidad) {

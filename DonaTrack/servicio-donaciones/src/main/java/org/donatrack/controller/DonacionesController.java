@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.donatrack.service.DonacionesService;
+import org.donatrack.service.excepciones.DonacionNoEncontradaException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -47,12 +48,12 @@ public class DonacionesController {
     @GetMapping("/{id}")
     public ResponseEntity<DonacionDTO> obtenerDonacionPorId(@PathVariable Long id) {
         Donacion donacion = donacionesService.obtenerDonacionPorId(id);
-        if (donacion != null) {
-            DonacionDTO donacionDTO = new DonacionDTO(donacion);
-            return ResponseEntity.ok(donacionDTO);
-        } else {
-            return ResponseEntity.notFound().build();
+        if (donacion == null) {
+            // Con ErrorDTO (codigo + mensaje), igual que el resto de los 404: el seguimiento público
+            // y los paneles muestran el mensaje en vez de un 404 sin cuerpo.
+            throw new DonacionNoEncontradaException("No existe una donación con el número " + id + ".");
         }
+        return ResponseEntity.ok(new DonacionDTO(donacion));
     }
 
     // Los estados de entrega se sincronizan desde Logística para no omitir notificaciones ni Incentivos.

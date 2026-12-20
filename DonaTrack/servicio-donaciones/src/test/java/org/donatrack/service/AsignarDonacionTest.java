@@ -4,7 +4,6 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -43,6 +42,8 @@ import org.donatrack.service.excepciones.TransicionEstadoInvalidaException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -65,7 +66,6 @@ class AsignarDonacionTest {
 
     private LogisticaReintentoService logisticaReintentoService;
     private DonacionesService service;
-    private NecesidadesService necesidadesService;
 
     private EntidadBeneficiaria sugerida;
     private EntidadBeneficiaria noSugerida;
@@ -74,12 +74,11 @@ class AsignarDonacionTest {
     @BeforeEach
     void preparar() {
         logisticaReintentoService = mock(LogisticaReintentoService.class);
-        necesidadesService = mock(NecesidadesService.class);
         service = new DonacionesService(donacionesRepository, donacionesCompletasRepository,
                 mock(DonantesService.class), new EntidadesBeneficiariasService(entidadesRepository),
                 mock(BienesService.class), mock(NotificacionesClient.class), mock(IncentivosClient.class),
                 logisticaReintentoService, mock(DestinatarioResolver.class),
-                resultadosRepository, new SimpleMeterRegistry(), necesidadesService);
+                resultadosRepository, new SimpleMeterRegistry());
 
         Categoria categoria = new Categoria("Mobiliario");
         Subcategoria subcategoria = new Subcategoria("Sillas", categoria);
@@ -103,17 +102,18 @@ class AsignarDonacionTest {
     }
 
     @Test
-    void asignarAUnaEntidadDelRankingCambiaElEstadoYBorraElRanking() {
+    void asignarAUnaEntidadDelRankingLaDejaAsignadaYBorraElRanking() {
         guardarRankingCon(sugerida);
 
         service.actualizarDonacion(donacion.getId(), asignarA(sugerida.getId()));
         reiniciarContexto();
 
         Donacion guardada = donacionesRepository.findById(donacion.getId()).orElseThrow();
-        assertThat(guardada.getEstadoDonacion().getEstado()).isEqualTo(TipoEstado.LISTA_PARA_ENTREGAR);
+        // Queda "Asignada" hasta que Logística planifique la ruta (ahí pasa a Lista para entregar).
+        assertThat(guardada.getEstadoDonacion().getEstado()).isEqualTo(TipoEstado.ASIGNACION_REALIZADA);
         assertThat(guardada.getHistorialEstados())
                 .extracting(estado -> estado.getEstado())
-                .contains(TipoEstado.ASIGNACION_REALIZADA, TipoEstado.LISTA_PARA_ENTREGAR);
+                .doesNotContain(TipoEstado.LISTA_PARA_ENTREGAR);
         assertThat(guardada.getEntidadAEntregar().getId()).isEqualTo(sugerida.getId());
         assertThat(resultadosRepository.findByDonacionId(donacion.getId())).isEmpty();
         verify(logisticaReintentoService).registrar(any());
@@ -131,7 +131,6 @@ class AsignarDonacionTest {
         // Se compara sin la "ó" de "Donación": la consola de Windows puede no usar UTF-8 y mostrarla como "?".
         assertThat(salida.getOut())
                 .contains(" " + donacion.getId() + ": EN_DEPOSITO -> ASIGNACION_REALIZADA")
-                .contains(" " + donacion.getId() + ": ASIGNACION_REALIZADA -> LISTA_PARA_ENTREGAR")
                 .contains(" " + donacion.getId() + ": destino final confirmado -> entidad " + sugerida.getId());
     }
 
@@ -145,7 +144,7 @@ class AsignarDonacionTest {
                 .isInstanceOf(TransicionEstadoInvalidaException.class);
         assertThat(salida.getOut())
                 .contains(" " + donacion.getId() + ": transici")
-                .contains(" LISTA_PARA_ENTREGAR -> ASIGNACION_REALIZADA")
+                .contains(" ASIGNACION_REALIZADA -> ASIGNACION_REALIZADA")
                 .contains("WARN");
     }
 
@@ -203,8 +202,10 @@ class AsignarDonacionTest {
         assertThat(resultadosRepository.findByDonacionId(donacion.getId())).isEmpty();
     }
 
-    @Test
-    void noPermiteConfirmarLaEntregaFueraDeLogistica() {
+    @ParameterizedTest
+    @EnumSource(value = TipoEstado.class,
+            names = {"LISTA_PARA_ENTREGAR", "EN_TRASLADO", "ENTREGADA", "ENTREGA_FALLIDA"})
+    void losEstadosQueInformaLogisticaNoSeCambianAMano(TipoEstado estadoDeLogistica) {
         Donacion enTraslado = donacionesRepository.findById(donacion.getId()).orElseThrow();
         EntidadBeneficiaria entidadEnContexto = entidadesRepository.findById(sugerida.getId()).orElseThrow();
         enTraslado.setEntidadAEntregar(entidadEnContexto);
@@ -212,14 +213,15 @@ class AsignarDonacionTest {
         donacionesRepository.saveAndFlush(enTraslado);
         reiniciarContexto();
 
-        ActualizarDonacionDTO entregar = new ActualizarDonacionDTO();
-        entregar.setTipoEstado(TipoEstado.ENTREGADA);
+        ActualizarDonacionDTO cambio = new ActualizarDonacionDTO();
+        cambio.setTipoEstado(estadoDeLogistica);
 
-        assertThatThrownBy(() -> service.actualizarDonacion(donacion.getId(), entregar))
+        assertThatThrownBy(() -> service.actualizarDonacion(donacion.getId(), cambio))
                 .isInstanceOf(TransicionEstadoInvalidaException.class)
-                .hasMessageContaining("desde Logística");
-        verify(necesidadesService, never()).registrarEntregaConfirmada(
-                eq(sugerida.getId()), eq(donacion.getSubcategoria().getId()), eq(6), any(java.time.LocalDate.class));
+                .hasMessageContaining("Logística");
+        reiniciarContexto();
+        assertThat(donacionesRepository.findById(donacion.getId()).orElseThrow().getEstadoDonacion().getEstado())
+                .isEqualTo(TipoEstado.EN_TRASLADO);
     }
 
     @Test
