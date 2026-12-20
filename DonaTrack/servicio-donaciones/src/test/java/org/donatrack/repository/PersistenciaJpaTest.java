@@ -3,6 +3,7 @@ package org.donatrack.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 import org.donatrack.dominio.bien.BienEstado;
 import org.donatrack.dominio.bien.ItemBien;
@@ -10,6 +11,7 @@ import org.donatrack.dominio.categoria.Categoria;
 import org.donatrack.dominio.categoria.Subcategoria;
 import org.donatrack.dominio.contacto.Contacto;
 import org.donatrack.dominio.donacion.Donacion;
+import org.donatrack.dominio.donacion.TipoEstado;
 import org.donatrack.dominio.donante.DonantePersona;
 import org.donatrack.dominio.entidadBeneficiaria.EntidadBeneficiaria;
 import org.donatrack.dominio.entidadBeneficiaria.TipoEntidadBeneficiaria;
@@ -59,6 +61,41 @@ class PersistenciaJpaTest {
         assertThat(guardada.getEstadoDonacion().getEstado().name()).isEqualTo("EN_DEPOSITO");
         // @PrePersist: toda donación nueva sale con su código de seguimiento.
         assertThat(guardada.getCodigoSeguimiento()).hasSize(10);
+    }
+
+    @Autowired
+    private DonacionesRepository donacionesRepository;
+
+    @Test
+    void cuentaDonacionesIngresadasYEntidadesBeneficiadasDesdeUnaFecha() {
+        Categoria categoria = new Categoria("Mobiliario");
+        Subcategoria subcategoria = new Subcategoria("Sillas", categoria);
+        BienEstado bien = new BienEstado("Silla", "De madera", subcategoria, true);
+        EntidadBeneficiaria entidad = new EntidadBeneficiaria(TipoEntidadBeneficiaria.COMEDOR, "Calle 3", null);
+        entityManager.persist(categoria);
+        entityManager.persist(subcategoria);
+        entityManager.persist(bien);
+        entityManager.persist(entidad);
+
+        // Dos donaciones de la misma entidad entregadas y una en depósito.
+        for (int i = 0; i < 2; i++) {
+            Donacion entregada = new Donacion(null, new ItemBien(bien, 1), subcategoria);
+            entregada.siguiente(entidad); // asignada
+            entregada.siguiente();        // lista para entregar
+            entregada.siguiente();        // en traslado
+            entregada.siguiente();        // entregada
+            entityManager.persist(entregada);
+        }
+        entityManager.persist(new Donacion(null, new ItemBien(bien, 3), subcategoria));
+        entityManager.flush();
+
+        LocalDateTime haceUnMes = LocalDateTime.now().minusDays(30);
+        assertThat(donacionesRepository.countByFechaIngresoGreaterThanEqual(haceUnMes)).isEqualTo(3);
+        assertThat(donacionesRepository.contarEntidadesConEstadoDesde(TipoEstado.ENTREGADA, haceUnMes)).isEqualTo(1);
+        // Nada ingresó ni se entregó "mañana".
+        LocalDateTime manana = LocalDateTime.now().plusDays(1);
+        assertThat(donacionesRepository.countByFechaIngresoGreaterThanEqual(manana)).isZero();
+        assertThat(donacionesRepository.contarEntidadesConEstadoDesde(TipoEstado.ENTREGADA, manana)).isZero();
     }
 
     @Test

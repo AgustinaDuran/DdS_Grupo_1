@@ -32,6 +32,8 @@ public class SecurityConfig {
                         // el resto de las donaciones solo se lee con sesión (antes se podían ver todas
                         // probando números).
                         .requestMatchers(HttpMethod.GET, "/api/donaciones/seguimiento/**").permitAll()
+                        // Totales de la landing pública (sin datos personales).
+                        .requestMatchers(HttpMethod.GET, "/api/estadisticas/publicas").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/donaciones/**")
                             .hasAnyRole("ADMIN", "DONANTE", "ENTIDAD")
                         .requestMatchers(HttpMethod.GET,

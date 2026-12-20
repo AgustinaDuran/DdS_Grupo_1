@@ -41,6 +41,18 @@ public interface DonacionesRepository extends JpaRepository<Donacion, Long> {
                                    @Param("subcategoriaId") Long subcategoriaId,
                                    Pageable pageable);
 
+    // Estadísticas públicas de la landing: donaciones que ingresaron desde una fecha.
+    long countByFechaIngresoGreaterThanEqual(LocalDateTime desde);
+
+    // Estadísticas públicas: entidades distintas con alguna donación que pasó al estado indicado
+    // (por ejemplo ENTREGADA) desde una fecha.
+    @Query("""
+        select count(distinct d.entidadAEntregar.id) from Donacion d
+        where d.estadoDonacion.estado = :estado
+        and d.estadoDonacion.fechaIngresoEstado >= :desde
+        """)
+    long contarEntidadesConEstadoDesde(@Param("estado") TipoEstado estado, @Param("desde") LocalDateTime desde);
+
     // Seguimiento público por código (ver CodigoSeguimiento).
     Optional<Donacion> findByCodigoSeguimiento(String codigoSeguimiento);
 
