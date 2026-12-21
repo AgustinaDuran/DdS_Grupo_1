@@ -104,6 +104,11 @@ public class CoordinadorAsignacion {
         return new ResultadoAsignacion(donacion, rankings, coincidencias);
     }
 
+    // Algoritmos registrados, en el orden en que se ejecutan.
+    public List<AlgoritmoAsignacion> getAlgoritmos() {
+        return List.copyOf(algoritmos);
+    }
+
     public List<EntidadBeneficiaria> interseccion(List<List<EntidadBeneficiaria>> rankings) {
         if (rankings.isEmpty()) {
             return new ArrayList<>();

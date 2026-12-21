@@ -4,6 +4,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 import org.donatrack.controller.dto.Necesidad.ActualizarNecesidadDTO;
+import org.donatrack.service.excepciones.NecesidadNoEncontradaException;
+import org.donatrack.service.excepciones.NecesidadSatisfechaException;
 import org.donatrack.controller.dto.Necesidad.CrearNecesidadDTO;
 import org.donatrack.controller.dto.Necesidad.FiltrosNecesidadDTO;
 import org.donatrack.dominio.categoria.Subcategoria;
@@ -132,7 +134,19 @@ public class NecesidadesService {
         necesidadesRepository.saveAll(vencidas);
     }
 
+    // Solo se dan de baja las necesidades que todavía no se satisficieron: las saldadas quedan como
+    // registro de lo que la entidad recibió (y las recurrentes se reactivan solas en su próximo período).
+    @Transactional
     public void eliminarNecesidadPorId(Long id) {
-        necesidadesRepository.deleteById(id);
+        Necesidad necesidad = necesidadesRepository.findById(id)
+                .orElseThrow(() -> new NecesidadNoEncontradaException("La necesidad no existe o ya se dio de baja."));
+        if (!Boolean.TRUE.equals(necesidad.isActiva())) {
+            throw new NecesidadSatisfechaException(
+                    "Solo se pueden dar de baja necesidades que todavía no se satisficieron.");
+        }
+        if (necesidad.getEntidad() != null && necesidad.getEntidad().getNecesidades() != null) {
+            necesidad.getEntidad().getNecesidades().remove(necesidad);
+        }
+        necesidadesRepository.delete(necesidad);
     }
 }

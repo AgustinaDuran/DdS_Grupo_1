@@ -22,7 +22,7 @@ public class PrioridadSubatendidos implements AlgoritmoAsignacion {
 
     @Override
     public List<EntidadBeneficiaria> generarRanking(Donacion donacion, List<EntidadBeneficiaria> entidades) {
-        LocalDateTime limiteTrimestre = LocalDateTime.now().minusMonths(MESES_TRIMESTRE);
+        LocalDateTime limiteTrimestre = limiteTrimestre();
 
         return entidades.stream()
                 .sorted(Comparator.comparingInt(entidad -> contarDonacionesEnTrimestre(entidad, limiteTrimestre)))
@@ -30,17 +30,32 @@ public class PrioridadSubatendidos implements AlgoritmoAsignacion {
                 .toList();
     }
 
+    @Override
+    public String motivo(Donacion donacion, EntidadBeneficiaria entidad) {
+        int recibidas = contarDonacionesEnTrimestre(entidad, limiteTrimestre());
+        return switch (recibidas) {
+            case 0 -> "No recibió donaciones en el último trimestre";
+            case 1 -> "Recibió 1 donación en el último trimestre";
+            default -> "Recibió " + recibidas + " donaciones en el último trimestre";
+        };
+    }
+
+    private static LocalDateTime limiteTrimestre() {
+        return LocalDateTime.now().minusMonths(MESES_TRIMESTRE);
+    }
+
     private int contarDonacionesEnTrimestre(EntidadBeneficiaria entidad, LocalDateTime limite) {
+        if (entidad.getDonacionesRecibidas() == null) {
+            return 0;
+        }
         int contador = 0;
 
         for (Donacion donacion : entidad.getDonacionesRecibidas()) {
             EstadoDonacion estado = donacion.getEstadoDonacion();
 
-            
             if (estado instanceof EstadoEntregada) {
                 LocalDateTime fechaEntrega = estado.getDate();
 
-                
                 if (fechaEntrega != null && fechaEntrega.isAfter(limite)) {
                     contador++;
                 }

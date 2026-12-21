@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 
 import org.donatrack.dominio.donacion.Donacion;
 import org.donatrack.dominio.donacion.EstadoDonacion;
+import org.donatrack.dominio.donacion.EstadoEntregaFallida;
 import org.donatrack.dominio.donacion.TipoEstado;
 import org.donatrack.dominio.bien.ItemBien;
 import org.donatrack.controller.dto.Bienes.ResponseBienDTO;
@@ -27,6 +28,8 @@ public class DonacionDTO {
     private List<ResponseBienDTO> items = new ArrayList<>();
     private LocalDateTime fechaIngreso;
     private String fotoEntrega;
+    // Motivo informado cuando la entrega falló; solo mientras la donación está en "Entrega fallida".
+    private String justificacionFallo;
 
     public DonacionDTO(Donacion donacion) {
         this.id = donacion.getId();
@@ -54,6 +57,9 @@ public class DonacionDTO {
         EstadoDonacion estadoDonacion = donacion.getEstadoDonacion();
         if (estadoDonacion != null) {
             this.estado = estadoDonacion.getEstado();
+            if (estadoDonacion instanceof EstadoEntregaFallida fallida) {
+                this.justificacionFallo = fallida.getJustificacion();
+            }
         }
 
         if (donacion.getItemBienes() != null) {
@@ -122,5 +128,9 @@ public class DonacionDTO {
 
     public String getFotoEntrega() {
         return fotoEntrega;
+    }
+
+    public String getJustificacionFallo() {
+        return justificacionFallo;
     }
 }

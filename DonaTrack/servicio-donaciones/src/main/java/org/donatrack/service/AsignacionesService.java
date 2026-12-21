@@ -82,7 +82,8 @@ public class AsignacionesService {
                 .filter(donacion -> donacion.getEstadoDonacion() != null
                         && donacion.getEstadoDonacion().getEstado() == TipoEstado.EN_DEPOSITO)
                 .map(donacion -> RankingDonacionDTO.de(donacion,
-                        resultadosRepository.findByDonacionId(donacionId).orElse(null)));
+                        resultadosRepository.findByDonacionId(donacionId).orElse(null),
+                        coordinadorAsignacion.getAlgoritmos()));
     }
 
 
