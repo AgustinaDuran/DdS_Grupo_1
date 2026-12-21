@@ -46,7 +46,7 @@ import org.springframework.web.multipart.MultipartFile;
  *
  * <p>Cada línea representa una persona donante (HUMANA o JURIDICA) y se resuelve con un upsert por
  * email (si el email ya existe se actualiza, si no se crea la cuenta en Keycloak y se le mandan las
- * credenciales). Para que la resolución sea eficiente sobre archivos grandes se construye una única
+ * credenciales, salvo con {@code donaciones.importacion.enviar-mails=false}). Para que la resolución sea eficiente sobre archivos grandes se construye una única
  * vez un índice email -> donante y se lo mantiene actualizado a medida que se crean registros.</p>
  *
  * <p>Con 20.000 filas el proceso tarda varios minutos (cada cuenta nueva pasa por Keycloak), así que

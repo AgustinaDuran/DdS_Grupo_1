@@ -20,7 +20,10 @@ public abstract class Mision {
         return Math.max(restante, 0); //no tiene en cuenta negativos
     }
 
-    public String GetDescripcion() { return descripcion; }
+    /** La "X" de la descripción se completa con el objetivo de la misión. */
+    public String GetDescripcion() {
+        return descripcion.replaceAll("\\bX\\b", GetObjetivoAsignado().toString());
+    }
 
     public Insignia GetInsigniaOtorgada() { return insignia; }
 

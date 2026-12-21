@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,6 +33,10 @@ class DonantesBienvenidaTest {
 
     @BeforeEach
     void preparar() {
+        preparar(true);
+    }
+
+    private void preparar(boolean enviarMailsImportacion) {
         DonantesRepository repositorio = mock(DonantesRepository.class);
         when(repositorio.save(any(Donante.class))).thenAnswer(invocacion -> invocacion.getArgument(0));
         when(repositorio.findAll()).thenReturn(List.of());
@@ -39,7 +44,8 @@ class DonantesBienvenidaTest {
         when(keycloak.crearDonante(anyString(), any(), any(), anyString())).thenReturn("kc-1");
         notificaciones = mock(NotificacionesClient.class);
         servicio = new DonantesService(repositorio, mock(UsuariosService.class), null,
-                keycloak, notificaciones, new DestinatarioResolver(), "http://localhost:3000");
+                keycloak, notificaciones, new DestinatarioResolver(), "http://localhost:3000",
+                enviarMailsImportacion);
     }
 
     private static CrearDonanteDTO alta(String contrasenaTemporal) {
@@ -79,5 +85,31 @@ class DonantesBienvenidaTest {
         assertThat(mensajeEnviado())
                 .contains("Usuario: ana@mail.com")
                 .contains("Contraseña temporal: " + contrasena.getValue());
+    }
+
+    @Test
+    void elDonanteImportadoRecibeElMailSiLaOpcionEstaActiva() {
+        servicio.registrarDonanteImportado(alta(null));
+
+        assertThat(mensajeEnviado()).contains("Usuario: ana@mail.com");
+    }
+
+    @Test
+    void conLaOpcionApagadaLaImportacionCreaLaCuentaPeroNoMandaMail() {
+        preparar(false);
+
+        servicio.registrarDonanteImportado(alta(null));
+
+        verify(keycloak).crearDonante(eq("ana@mail.com"), any(), any(), anyString());
+        verify(notificaciones, never()).enviar(any());
+    }
+
+    @Test
+    void laOpcionApagadaNoAfectaAlAltaIndividual() {
+        preparar(false);
+
+        servicio.registrarDonante(alta(null));
+
+        assertThat(mensajeEnviado()).contains("Usuario: ana@mail.com");
     }
 }

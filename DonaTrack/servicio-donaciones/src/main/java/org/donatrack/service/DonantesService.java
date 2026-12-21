@@ -44,13 +44,15 @@ public class DonantesService {
     private final NotificacionesClient notificacionesClient;
     private final DestinatarioResolver destinatarioResolver;
     private final String frontendUrl;
+    private final boolean enviarMailsImportacion;
 
     public DonantesService(DonantesRepository donantesRepository, UsuariosService usuariosService,
                            @Lazy ImportacionDonantesService importacionDonantesService,
                            KeycloakUserClient keycloakUserClient,
                            NotificacionesClient notificacionesClient,
                            DestinatarioResolver destinatarioResolver,
-                           @Value("${donatrack.frontend.url:http://localhost:3000}") String frontendUrl) {
+                           @Value("${donatrack.frontend.url:http://localhost:3000}") String frontendUrl,
+                           @Value("${donaciones.importacion.enviar-mails:true}") boolean enviarMailsImportacion) {
         this.donantesRepository = donantesRepository;
         this.usuariosService = usuariosService;
         this.importacionDonantesService = importacionDonantesService;
@@ -58,6 +60,7 @@ public class DonantesService {
         this.notificacionesClient = notificacionesClient;
         this.destinatarioResolver = destinatarioResolver;
         this.frontendUrl = frontendUrl.replaceAll("/+$", "");
+        this.enviarMailsImportacion = enviarMailsImportacion;
     }
 
     public List<Donante> obtenerDonantes() {
@@ -70,19 +73,21 @@ public class DonantesService {
 
     @Transactional
     public Donante registrarDonante(CrearDonanteDTO nuevoDonante) {
-        return registrar(nuevoDonante, true);
+        return registrar(nuevoDonante, true, true);
     }
 
     /**
      * Alta desde la importación masiva por CSV. El import ya resolvió los duplicados con su índice por
      * email, así que no se repite la búsqueda (recorre todos los donantes y con 20.000 filas no termina).
+     * Con {@code donaciones.importacion.enviar-mails=false} no se manda el mail de bienvenida, para no
+     * agotar el cupo del proveedor: esos donantes no reciben su contraseña temporal.
      */
     @Transactional
     public Donante registrarDonanteImportado(CrearDonanteDTO nuevoDonante) {
-        return registrar(nuevoDonante, false);
+        return registrar(nuevoDonante, false, enviarMailsImportacion);
     }
 
-    private Donante registrar(CrearDonanteDTO nuevoDonante, boolean verificarDuplicado) {
+    private Donante registrar(CrearDonanteDTO nuevoDonante, boolean verificarDuplicado, boolean enviarBienvenida) {
         boolean usuarioNuevo = nuevoDonante.getUsuarioId() == null;
         String keycloakUserId = null;
         String email = null;
@@ -105,7 +110,7 @@ public class DonantesService {
         }
         try {
             Donante guardado = crearYGuardar(nuevoDonante, keycloakUserId);
-            if (usuarioNuevo) {
+            if (usuarioNuevo && enviarBienvenida) {
                 notificacionesClient.enviar(destinatarioResolver.paraDonante(guardado,
                         mensajeDeBienvenida(email, contrasenaTemporal)));
             }

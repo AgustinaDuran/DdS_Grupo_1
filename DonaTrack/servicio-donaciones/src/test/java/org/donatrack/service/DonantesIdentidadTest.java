@@ -49,7 +49,7 @@ class DonantesIdentidadTest {
         keycloak = mock(KeycloakUserClient.class);
         servicio = new DonantesService(repositorio, usuarios, null,
                 keycloak, mock(NotificacionesClient.class),
-                mock(DestinatarioResolver.class), "http://localhost:3000");
+                mock(DestinatarioResolver.class), "http://localhost:3000", true);
     }
 
     private static Donante donanteConEmail(String email) {
