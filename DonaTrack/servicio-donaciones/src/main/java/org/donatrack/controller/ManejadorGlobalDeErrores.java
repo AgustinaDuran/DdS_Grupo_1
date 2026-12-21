@@ -6,6 +6,8 @@ import org.donatrack.service.excepciones.CategoriaEnUsoException;
 import org.donatrack.service.excepciones.CategoriaNoEncontradaException;
 import org.donatrack.service.excepciones.DonacionNoEncontradaException;
 import org.donatrack.service.excepciones.DonanteYaRegistradoException;
+import org.donatrack.service.excepciones.NecesidadNoEncontradaException;
+import org.donatrack.service.excepciones.NecesidadSatisfechaException;
 import org.donatrack.service.excepciones.RankingNoCalculadoException;
 import org.donatrack.service.excepciones.TransicionEstadoInvalidaException;
 import org.slf4j.Logger;
@@ -49,6 +51,16 @@ public class ManejadorGlobalDeErrores extends ResponseEntityExceptionHandler {
     @ExceptionHandler(CategoriaEnUsoException.class)
     public ResponseEntity<Object> categoriaEnUso(CategoriaEnUsoException e) {
         return responder(HttpStatus.CONFLICT, "CATEGORIA_EN_USO", e.getMessage());
+    }
+
+    @ExceptionHandler(NecesidadNoEncontradaException.class)
+    public ResponseEntity<Object> necesidadNoEncontrada(NecesidadNoEncontradaException e) {
+        return responder(HttpStatus.NOT_FOUND, "NECESIDAD_NO_ENCONTRADA", e.getMessage());
+    }
+
+    @ExceptionHandler(NecesidadSatisfechaException.class)
+    public ResponseEntity<Object> necesidadSatisfecha(NecesidadSatisfechaException e) {
+        return responder(HttpStatus.CONFLICT, "NECESIDAD_SATISFECHA", e.getMessage());
     }
 
     @ExceptionHandler(TransicionEstadoInvalidaException.class)

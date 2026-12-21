@@ -34,10 +34,17 @@ public class EstadoEntregaFallida extends EstadoDonacion {
         return justificacion;
     }
 
+    public EntidadBeneficiaria getEntidadBeneficiaria() {
+        return entidadBeneficiaria;
+    }
+
+    // Retorna al depósito: vuelve a estar disponible para asignar, sin entidad destino. La entidad
+    // del intento fallido queda registrada en este estado, dentro del historial.
     @Override
     public void siguiente(Donacion d) {
         EstadoDonacion nuevoEstado = new EstadoEnDeposito();
         nuevoEstado.setDate();
         d.setEstadoDonacion(nuevoEstado);
+        d.setEntidadAEntregar(null);
     }
 }
