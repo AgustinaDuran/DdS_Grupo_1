@@ -1,5 +1,6 @@
 package org.donatrack.controller;
 
+import org.donatrack.model.Camion;
 import org.donatrack.model.Entrega;
 import org.donatrack.model.EstadoEntrega;
 import org.donatrack.service.LogisticaService;
@@ -13,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.mockito.BDDMockito.given;
@@ -49,6 +51,20 @@ class LogisticaGraphQLControllerTest {
 
         then(logisticaService).should()
                 .buscarEntregas(EstadoEntrega.PENDIENTE, "donacion-42", null);
+    }
+
+    // Sin la fecha en el schema, el listado de camiones del front mostraba siempre "Sin datos".
+    @Test
+    void losCamionesExponenSuUbicacionYCuandoSeActualizo() {
+        Camion camion = new Camion("AB123CD", 10f, 2.5f, 1500f);
+        camion.ubicarEn(-34.6037, -58.3816, LocalDateTime.of(2026, 11, 5, 11, 55, 30));
+        given(logisticaService.listarCamiones()).willReturn(List.of(camion));
+
+        graphQlTester.document("query { camiones { latitud longitud ultimaActualizacionUbicacion } }")
+                .execute()
+                .path("camiones[0].latitud").entity(Double.class).isEqualTo(-34.6037)
+                .path("camiones[0].longitud").entity(Double.class).isEqualTo(-58.3816)
+                .path("camiones[0].ultimaActualizacionUbicacion").entity(String.class).isEqualTo("2026-11-05T11:55:30");
     }
 
     // Antes salía "INTERNAL_ERROR for <id>" y el front lo mostraba tal cual.

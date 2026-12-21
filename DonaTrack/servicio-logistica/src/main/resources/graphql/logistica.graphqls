@@ -30,6 +30,8 @@ type Camion {
     activo: Boolean!
     latitud: Float
     longitud: Float
+    # null si el camión nunca informó su ubicación
+    ultimaActualizacionUbicacion: String
     rutaActiva: RutaReparto
 }
 
