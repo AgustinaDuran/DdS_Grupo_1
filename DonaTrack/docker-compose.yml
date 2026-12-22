@@ -1,0 +1,280 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: donatrack-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: donatrack
+      RABBITMQ_DEFAULT_PASS: donatrack
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Base de Datos Unificada
+  db:
+    image: mysql:8.0
+    container_name: donatrack-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      # MYSQL_DATABASE: donatrack
+    volumes:
+      # MySQL corre estos scripts en orden alfabético la primera vez que crea la base:
+      # primero los esquemas y usuarios de cada servicio, después la estructura y los datos de prueba.
+      # Los datos de prueba se montan sólo acá: docker-compose.prod.yml monta únicamente db/init.
+      - ./db/init/esquemas-iniciales.sql:/docker-entrypoint-initdb.d/01-esquemas-iniciales.sql:ro
+      - ./db/datos-prueba/estructura-y-datos.sql:/docker-entrypoint-initdb.d/02-estructura-y-datos.sql:ro
+    ports:
+      - "3306:3306"
+    healthcheck:
+      # Por TCP (127.0.0.1) y no por socket: mientras corre los scripts de inicialización, MySQL levanta
+      # un servidor temporal sin red que responde al ping por socket. Si el healthcheck lo diera por
+      # sano, los servicios arrancarían antes de que termine la carga y no podrían conectarse.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--protocol=TCP", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      # En el primer arranque MySQL inicializa su directorio de datos y tarda mas de un minuto:
+      # start_period no cuenta los fallos de ese periodo, asi que el contenedor no se marca
+      # unhealthy y logistica no se cae por "dependency failed to start".
+      start_period: 90s
+      retries: 20
+
+  # Proveedor de identidad OpenID Connect
+  keycloak:
+    build:
+      context: ./servicio-autenticacion
+    container_name: donatrack-keycloak
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    ports:
+      - "8084:8080"
+    volumes:
+      # Cuentas de prueba (una por donante y entidad de db/datos-prueba, más un admin). Se importan junto
+      # con el realm, que viene dentro de la imagen. Sólo en desarrollo: la imagen no las incluye.
+      - ./db/datos-prueba/keycloak/donatrack-users-0.json:/opt/keycloak/data/import/donatrack-users-0.json:ro
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?Definir KEYCLOAK_ADMIN_USERNAME en .env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Definir KEYCLOAK_ADMIN_PASSWORD en .env}
+      KC_HOSTNAME: http://localhost:8084
+      KEYCLOAK_REGISTRATION_CLIENT_SECRET: ${KEYCLOAK_REGISTRATION_CLIENT_SECRET:?Definir KEYCLOAK_REGISTRATION_CLIENT_SECRET en .env}
+      # URL del front: arma las redirect URIs válidas del login y del logout.
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      # Social login (opcional). Ver servicio-autenticacion/README.md para obtener las credenciales.
+      GOOGLE_LOGIN_ENABLED: ${GOOGLE_LOGIN_ENABLED:-false}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-sin-configurar}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-sin-configurar}
+      GITHUB_LOGIN_ENABLED: ${GITHUB_LOGIN_ENABLED:-false}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-sin-configurar}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-sin-configurar}
+
+  # Base documental del Servicio de Logística
+  mongo:
+    image: mongo:7
+    container_name: donatrack-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+      # Datos de prueba de Logística: Mongo lo ejecuta sólo si el volumen mongo-data está vacío.
+      - ./db/datos-prueba/logistica-datos.js:/docker-entrypoint-initdb.d/logistica-datos.js:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 20
+
+  # Servicio de Donaciones
+  servicio-donaciones:
+    build:
+      context: .
+      dockerfile: ./servicio-donaciones/Dockerfile
+    container_name: api-donaciones
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+    ports:
+      - "8080:8080"
+    environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/donaciones?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: donatrack
+      SPRING_RABBITMQ_PASSWORD: donatrack
+      SPRING_DATASOURCE_USERNAME: donaciones
+      SPRING_DATASOURCE_PASSWORD: donaciones
+      SERVICES_NOTIFICACIONES_URL: http://servicio-notificaciones:8081
+      SERVICES_INCENTIVOS_URL: http://servicio-incentivos:8082
+      SERVICES_LOGISTICA_URL: http://servicio-logistica:8083
+      SERVICES_LOGISTICA_MOCK_URL: http://servicio-logistica-mock:8088
+      SERVICES_KEYCLOAK_URL: ${KEYCLOAK_INTERNAL_URL:-http://keycloak:8080}
+      KEYCLOAK_REGISTRATION_CLIENT_ID: donatrack-registration
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      IMPORTACION_ENVIAR_MAILS: ${IMPORTACION_ENVIAR_MAILS:-true}
+      KEYCLOAK_REGISTRATION_CLIENT_SECRET: ${KEYCLOAK_REGISTRATION_CLIENT_SECRET:?Definir KEYCLOAK_REGISTRATION_CLIENT_SECRET en .env}
+      LOGISTICA_POLLING_INTERVALO_MS: 10000
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8084}/realms/donatrack
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: ${KEYCLOAK_INTERNAL_URL:-http://keycloak:8080}/realms/donatrack/protocol/openid-connect/certs
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      servicio-notificaciones:
+        condition: service_healthy
+      servicio-incentivos:
+        condition: service_healthy
+      servicio-logistica:
+        condition: service_healthy
+      servicio-logistica-mock:
+        condition: service_healthy
+
+  # Servicio de Notificaciones
+  servicio-notificaciones:
+    build:
+      context: .
+      dockerfile: ./servicio-notificaciones/Dockerfile
+    container_name: api-notificaciones
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8081/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+    ports:
+      - "8081:8081"
+    environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/notificaciones?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: notificaciones
+      SPRING_DATASOURCE_PASSWORD: notificaciones
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: donatrack
+      SPRING_RABBITMQ_PASSWORD: donatrack
+      # Se toman de DonaTrack/.env (ver .env.example). Nunca commitear la API key.
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_REMITENTE: ${BREVO_REMITENTE:-}
+      BREVO_REMITENTE_NOMBRE: ${BREVO_REMITENTE_NOMBRE:-DonaTrack}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8084}/realms/donatrack
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: ${KEYCLOAK_INTERNAL_URL:-http://keycloak:8080}/realms/donatrack/protocol/openid-connect/certs
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # Servicio de Incentivos
+  servicio-incentivos:
+    build:
+      context: .
+      dockerfile: ./servicio-incentivos/Dockerfile
+    container_name: api-incentivos
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8082/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+    ports:
+      - "8082:8082"
+    environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/incentivos?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: incentivos
+      SPRING_DATASOURCE_PASSWORD: incentivos
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: donatrack
+      SPRING_RABBITMQ_PASSWORD: donatrack
+      SERVICES_DONACIONES_URL: http://servicio-donaciones:8080
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8084}/realms/donatrack
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: ${KEYCLOAK_INTERNAL_URL:-http://keycloak:8080}/realms/donatrack/protocol/openid-connect/certs
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # Servicio de Logística
+  servicio-logistica:
+    build:
+      context: .
+      dockerfile: ./servicio-logistica/Dockerfile
+    container_name: api-logistica
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8083/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+    ports:
+      - "8083:8083"
+    environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
+      SPRING_DATA_MONGODB_URI: mongodb://mongo:27017/logistica
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8084}/realms/donatrack
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: ${KEYCLOAK_INTERNAL_URL:-http://keycloak:8080}/realms/donatrack/protocol/openid-connect/certs
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  # Proveedor de logística externo simulado (respaldo del broker de Donaciones)
+  servicio-logistica-mock:
+    build:
+      context: .
+      dockerfile: ./servicio-logistica-mock/Dockerfile
+    container_name: api-logistica-mock
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8088/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+    ports:
+      - "8088:8088"
+
+  # Autorestart (Entrega 7): reinicia cualquier contenedor cuyo healthcheck quede "unhealthy".
+  # El "restart: unless-stopped" de cada servicio sólo cubre que el proceso muera; esto cubre que
+  # siga vivo pero sin responder.
+  autoheal:
+    image: willfarrell/autoheal:latest
+    container_name: donatrack-autoheal
+    restart: unless-stopped
+    mem_limit: 32m
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: all
+      AUTOHEAL_INTERVAL: 10
+      AUTOHEAL_START_PERIOD: 120
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  mongo-data:

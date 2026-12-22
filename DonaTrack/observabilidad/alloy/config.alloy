@@ -1,0 +1,80 @@
+// Grafana Alloy (Entrega 7): junta los logs de los contenedores y los envía a Loki.
+//
+// Los servicios no cambian nada: escriben por consola (stdout) como siempre. Alloy los lee desde Docker
+// a través del socket (el mismo que usa autoheal), les pone etiquetas y los manda a Loki.
+//
+// Etiquetas que quedan en Loki:
+//   service   -> nombre del servicio en el compose (servicio-donaciones, rabbitmq, db, ...)
+//   container -> nombre del contenedor (api-donaciones, donatrack-rabbitmq, ...)
+//   level     -> nivel del log (INFO, WARN, ERROR...), sólo para los servicios Spring
+
+// 1. Descubre los contenedores que corren en este Docker.
+discovery.docker "contenedores" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "10s"
+}
+
+// 2. Arma las etiquetas a partir de los metadatos de Docker.
+discovery.relabel "contenedores" {
+  targets = discovery.docker.contenedores.targets
+
+  // Sólo contenedores levantados con docker compose (descarta cualquier otro del equipo).
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = ""
+    action        = "drop"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+// 3. Lee los logs de esos contenedores.
+loki.source.docker "contenedores" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.contenedores.targets
+  relabel_rules = discovery.relabel.contenedores.rules
+  forward_to    = [loki.process.spring.receiver]
+}
+
+// 4. Procesa los logs de los servicios Spring Boot. Formato de cada línea (patrón por defecto de Boot 3.5):
+//    2026-12-02T10:15:30.123Z  INFO 1 --- [servicio-donaciones] [main] [<traceId>-<spanId>] o.d.s.DonacionesService : mensaje
+loki.process "spring" {
+  stage.match {
+    selector = "{service=~\"servicio-.+\"}"
+
+    // Un stacktrace son muchas líneas: se juntan en una sola entrada hasta la próxima línea que empiece con fecha.
+    stage.multiline {
+      firstline     = "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}"
+      max_wait_time = "3s"
+    }
+
+    // El nivel pasa a ser una etiqueta: permite filtrar y contar por nivel sin parsear cada línea.
+    stage.regex {
+      expression = "^\\S+\\s+(?P<level>TRACE|DEBUG|INFO|WARN|ERROR)\\s"
+    }
+
+    stage.labels {
+      values = {
+        level = "",
+      }
+    }
+  }
+
+  forward_to = [loki.write.loki.receiver]
+}
+
+// 5. Envía a Loki.
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

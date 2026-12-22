@@ -1,0 +1,21 @@
+# Datasource de logs (Entrega 7). Grafana lo crea al arrancar, igual que el de Prometheus.
+apiVersion: 1
+
+datasources:
+  - name: Loki
+    type: loki
+    uid: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      maxLines: 1000
+      # Spring Boot agrega "[<traceId>-<spanId>]" a cada línea cuando hay una traza activa.
+      # Este campo derivado convierte el traceId en un link que abre la traza en Tempo.
+      # "$$" escapa el "$" (si no, Grafana lo interpreta como una variable de entorno al provisionar).
+      derivedFields:
+        - name: traceId
+          matcherRegex: '\[([0-9a-f]{32})-[0-9a-f]{16}\]'
+          url: '$${__value.raw}'
+          datasourceUid: tempo
+          urlDisplayLabel: Ver traza en Tempo

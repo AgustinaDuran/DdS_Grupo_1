@@ -1,0 +1,161 @@
+# Despliegue del Servicio de Logística (con su Keycloak y el proveedor externo simulado) en el hosting.
+#
+# En tu máquina (construir y subir las imágenes a Docker Hub):
+#   docker login
+#   docker compose -f docker-compose.deploy.yml --env-file .env.deploy.example build
+#   docker compose -f docker-compose.deploy.yml --env-file .env.deploy.example push
+#
+# En el servidor (sólo hacen falta este archivo, Caddyfile.deploy y el .env; no el código):
+#   cp .env.deploy.example .env      # y completar los valores
+#   docker compose -f docker-compose.deploy.yml pull
+#   docker compose -f docker-compose.deploy.yml up -d --no-build
+#
+# Puertos a abrir en el firewall del servidor: 80 y 443 (Keycloak por HTTPS) y 8083 (Logística).
+#
+# Para pausarlo hasta la defensa: docker compose -f docker-compose.deploy.yml stop
+
+services:
+  # Reverse proxy con HTTPS automático (Let's Encrypt) delante de Keycloak.
+  caddy:
+    image: caddy:2
+    container_name: logistica-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      KEYCLOAK_DOMAIN: ${KEYCLOAK_DOMAIN:?Definir KEYCLOAK_DOMAIN en .env}
+    volumes:
+      - ./Caddyfile.deploy:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - keycloak
+
+  # Proveedor de identidad (OpenID Connect). Logística valida contra él los tokens que recibe, así que
+  # el front y los demás servicios tienen que iniciar sesión contra ESTE Keycloak (https://KEYCLOAK_DOMAIN).
+  # No publica puertos: sólo se llega por Caddy (HTTPS) o, desde Logística, por la red interna.
+  keycloak:
+    build:
+      context: ./servicio-autenticacion
+    image: frantilve/donatrack-keycloak:latest
+    platform: linux/amd64
+    container_name: logistica-keycloak
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?Definir KEYCLOAK_ADMIN_USERNAME en .env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Definir KEYCLOAK_ADMIN_PASSWORD en .env}
+      # URL pública: es el emisor ("iss") de los tokens. Caddy termina el HTTPS y reenvía por HTTP.
+      KC_HOSTNAME: https://${KEYCLOAK_DOMAIN}
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+      # Sin esto la JVM toma el 70% de la RAM del servidor.
+      JAVA_OPTS_KC_HEAP: -Xms64m -Xmx${KEYCLOAK_HEAP_MB:-384}m
+      KEYCLOAK_REGISTRATION_CLIENT_SECRET: ${KEYCLOAK_REGISTRATION_CLIENT_SECRET:?Definir KEYCLOAK_REGISTRATION_CLIENT_SECRET en .env}
+      # Los valores del realm (FRONTEND_URL, secreto, social login) sólo se leen en la PRIMERA importación:
+      # después quedan en el volumen. Para cambiarlos, usar la consola de Keycloak o borrar el volumen.
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      GOOGLE_LOGIN_ENABLED: ${GOOGLE_LOGIN_ENABLED:-false}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-sin-configurar}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-sin-configurar}
+      GITHUB_LOGIN_ENABLED: ${GITHUB_LOGIN_ENABLED:-false}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-sin-configurar}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-sin-configurar}
+    volumes:
+      # Usuarios, roles y claves de firma del realm: sobreviven a recrear el contenedor.
+      - keycloak-data:/opt/keycloak/data/h2
+
+  # Base documental propia de Logística. No publica el 27017: sólo la ve Logística por la red interna.
+  mongo-logistica:
+    image: mongo:7
+    container_name: logistica-mongo
+    restart: unless-stopped
+    # El droplet tiene 512 MB: por defecto WiredTiger reserva ~50% de la RAM para su caché.
+    # 0.25 GB es el mínimo que acepta y deja lugar para la JVM.
+    command: ["--wiredTigerCacheSizeGB", "0.25"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+    volumes:
+      - logistica-mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 20
+
+  # Servicio de Logística
+  servicio-logistica:
+    build:
+      context: .
+      dockerfile: ./servicio-logistica/Dockerfile
+    image: frantilve/logistica-propio:latest
+    platform: linux/amd64
+    container_name: api-logistica
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8083/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+    restart: unless-stopped
+    ports:
+      - "8083:8083"
+    environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
+      # Acá el 8083 se publica sin proxy: no se confía en X-Forwarded-For porque cualquiera podría falsificarlo
+      # para esquivar el límite. Se usa la IP real de la conexión.
+      RATE_LIMIT_CONFIAR_XFF: "false"
+      SPRING_DATA_MONGODB_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo-logistica:27017/logistica?authSource=admin&maxPoolSize=5
+      # Límite de memoria de la JVM para que entre junto con MongoDB en el droplet de 512 MB.
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=128m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1
+      # URL pública a la que el planificador externo devuelve las rutas.
+      LOGISTICA_CALLBACK_URL: ${PUBLIC_URL}/api/logistica/rutas
+      # Validación de tokens: el emisor es la URL pública de Keycloak; las claves se piden por la red interna.
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://${KEYCLOAK_DOMAIN}/realms/donatrack
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/donatrack/protocol/openid-connect/certs
+    depends_on:
+      mongo-logistica:
+        condition: service_healthy
+
+  # Proveedor de logística externo simulado (respaldo del broker de Donaciones)
+  servicio-logistica-mock:
+    build:
+      context: .
+      dockerfile: ./servicio-logistica-mock/Dockerfile
+    image: frantilve/logistica-externo-mock:latest
+    platform: linux/amd64
+    container_name: api-logistica-mock
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8088/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+    restart: unless-stopped
+    ports:
+      - "8088:8088"
+    environment:
+      JAVA_TOOL_OPTIONS: -Xmx64m -XX:MaxMetaspaceSize=96m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1
+
+  autoheal:
+    image: willfarrell/autoheal:latest
+    container_name: logistica-autoheal
+    restart: unless-stopped
+    mem_limit: 32m
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: all
+      AUTOHEAL_INTERVAL: 10
+      AUTOHEAL_START_PERIOD: 120
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  logistica-mongo-data:
+  keycloak-data:
+  caddy-data:
+  caddy-config:

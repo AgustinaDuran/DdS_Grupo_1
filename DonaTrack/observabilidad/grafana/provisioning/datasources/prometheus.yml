@@ -1,0 +1,15 @@
+# Grafana lee este archivo al arrancar y crea el datasource: no hace falta configurarlo desde la UI.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+
+    uid: prometheus
+    access: proxy                  
+    url: http://prometheus:9090    
+    isDefault: true
+    editable: false                
+    jsonData:
+      
+      timeInterval: 15s

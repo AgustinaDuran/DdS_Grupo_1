@@ -1,0 +1,139 @@
+#   docker compose -f docker-compose.yml -f docker-compose.observabilidad.yml up -d --build
+
+# Prometheus: http://localhost:9090 (ver /targets)   Grafana: http://localhost:3001   Alloy: http://localhost:12345
+#
+# Observabilidad (Entrega 7): las tres señales terminan en Grafana.
+#   Métricas -> Prometheus scrapea /actuator/prometheus de cada servicio.
+#   Logs     -> los servicios escriben por consola; Alloy los lee de Docker y los manda a Loki.
+#   Trazas   -> los servicios exportan spans por OTLP a Tempo (variables MANAGEMENT_* de abajo).
+# Cada línea de log lleva el traceId: desde Grafana se salta de un log a su traza y viceversa.
+
+
+services:
+  # ---- Trazas: los servicios Spring exportan a Tempo sólo cuando se levanta este archivo. ----
+  # Sin él no hay a dónde mandar los spans, por eso la configuración no está en docker-compose.yml.
+  # Muestreo 1.0 = se guarda el 100% de las trazas (el default de Spring es 10%): el volumen de
+  # DonaTrack es bajo y para la demo conviene ver todas.
+  servicio-donaciones:
+    environment:
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://tempo:4318/v1/traces
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${TRACING_MUESTREO:-1.0}
+
+  servicio-notificaciones:
+    environment:
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://tempo:4318/v1/traces
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${TRACING_MUESTREO:-1.0}
+
+  servicio-incentivos:
+    environment:
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://tempo:4318/v1/traces
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${TRACING_MUESTREO:-1.0}
+
+  servicio-logistica:
+    environment:
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://tempo:4318/v1/traces
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${TRACING_MUESTREO:-1.0}
+
+  servicio-logistica-mock:
+    environment:
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://tempo:4318/v1/traces
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${TRACING_MUESTREO:-1.0}
+
+  # ---- Logs ----
+  # Sin healthcheck a propósito: la imagen no trae wget/curl, y un healthcheck que siempre falla haría
+  # que autoheal la reinicie en bucle. Si el proceso muere, lo levanta "restart: unless-stopped".
+  loki:
+    image: grafana/loki:3.5.0
+    container_name: donatrack-loki
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./observabilidad/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+
+  alloy:
+    image: grafana/alloy:v1.10.0
+    container_name: donatrack-alloy
+    restart: unless-stopped
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./observabilidad/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # Lee los logs de los contenedores a través de Docker (sólo lectura).
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      # Sólo para desarrollo local: la UI de Alloy muestra el estado del pipeline de logs.
+      - "12345:12345"
+    depends_on:
+      - loki
+
+  # ---- Trazas ---- (sin healthcheck por el mismo motivo que Loki)
+  tempo:
+    image: grafana/tempo:2.8.1
+    container_name: donatrack-tempo
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo/tempo.yml"]
+    volumes:
+      - ./observabilidad/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: donatrack-prometheus
+    restart: unless-stopped
+    # Al definir "command" se reemplazan los argumentos por defecto de la imagen, por eso se repiten
+    # --config.file y --storage.tsdb.path. La retención acota el disco que usa la base de series de tiempo.
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./observabilidad/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      # Sólo para desarrollo local: en producción no se publica, Grafana lo consulta por la red interna.
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  grafana:
+    image: grafana/grafana:12.0.0
+    container_name: donatrack-grafana
+    restart: unless-stopped
+    ports:
+      # El 3000 del host lo usa el front: Grafana se publica en el 3001.
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Definir GRAFANA_ADMIN_PASSWORD en .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      # Datasources y proveedores de dashboards (paso 6): Grafana arranca configurado, sin clicks manuales.
+      - ./observabilidad/grafana/provisioning:/etc/grafana/provisioning:ro
+      # JSON de los dashboards. Fuera de /var/lib/grafana para no mezclarlos con el volumen de datos.
+      - ./observabilidad/grafana/dashboards:/etc/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_started
+      tempo:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+
+volumes:
+  prometheus-data:
+  grafana-data:
+  loki-data:

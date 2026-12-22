@@ -1,0 +1,353 @@
+# Despliegue COMPLETO de DonaTrack (servicios, Keycloak, frontend e infraestructura) en un solo servidor.
+#
+# En tu máquina (construir y subir las imágenes a Docker Hub). El frontend se construye desde su propio
+# repo: por defecto ../../dds_grupo_1_frontend; si lo tenés en otro lado, definí FRONTEND_PATH en el .env.
+#   docker login
+#   docker compose -f docker-compose.prod.yml build
+#   docker compose -f docker-compose.prod.yml push
+#
+# En el servidor (sólo hacen falta este archivo, Caddyfile, db/init/ y el .env; no el código):
+#   cp .env.prod.example .env        # y completar los valores
+#   docker compose -f docker-compose.prod.yml pull
+#   docker compose -f docker-compose.prod.yml up -d --no-build
+#
+# Sólo se publican los puertos 80/443 (Caddy), que saca los certificados HTTPS solo:
+#   https://<DOMAIN>        -> APIs (enruta por path a cada servicio)
+#   https://app.<DOMAIN>    -> frontend
+#   https://auth.<DOMAIN>   -> Keycloak (consola en /admin)
+# Bases, RabbitMQ y servicios quedan en la red interna.
+# Memoria estimada: ~3 GB en total -> servidor de 4 GB (o 2 GB + swap).
+#
+# Monitoreo (Prometheus + Grafana, opcional, ~+400 MB): ver docker-compose.observabilidad.prod.yml.
+
+services:
+  # --- Reverse proxy con HTTPS automático (Let's Encrypt) ---
+  caddy:
+    image: caddy:2
+    container_name: donatrack-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - keycloak
+      - frontend
+      - servicio-donaciones
+      - servicio-notificaciones
+      - servicio-incentivos
+      - servicio-logistica
+      - servicio-logistica-mock
+
+  # --- Infraestructura ---
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: donatrack-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  db:
+    image: mysql:8.0
+    container_name: donatrack-db
+    restart: unless-stopped
+    # Recorta el consumo de memoria de MySQL (por defecto ronda los 400+ MB)
+    command: ["--performance-schema=OFF", "--innodb-buffer-pool-size=128M"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p\"$$MYSQL_ROOT_PASSWORD\""]
+      interval: 5s
+      timeout: 5s
+      start_period: 90s
+      retries: 20
+
+  mongo:
+    image: mongo:7
+    container_name: donatrack-mongo
+    restart: unless-stopped
+    command: ["--wiredTigerCacheSizeGB", "0.25"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 20
+
+  # Proveedor de identidad (OpenID Connect). Público en https://auth.<DOMAIN> vía Caddy.
+  keycloak:
+    build:
+      context: ./servicio-autenticacion
+    image: ${DOCKERHUB_USER}/donatrack-keycloak:latest
+    platform: linux/amd64
+    container_name: donatrack-keycloak
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?Definir KEYCLOAK_ADMIN_USERNAME en .env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Definir KEYCLOAK_ADMIN_PASSWORD en .env}
+      # URL pública: es el emisor ("iss") de los tokens. Caddy termina el HTTPS y reenvía por HTTP.
+      KC_HOSTNAME: https://auth.${DOMAIN}
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+      # Sin esto la JVM toma el 70% de la RAM del servidor.
+      JAVA_OPTS_KC_HEAP: -Xms64m -Xmx${KEYCLOAK_HEAP_MB:-384}m
+      KEYCLOAK_REGISTRATION_CLIENT_SECRET: ${KEYCLOAK_REGISTRATION_CLIENT_SECRET:?Definir KEYCLOAK_REGISTRATION_CLIENT_SECRET en .env}
+      # Los valores del realm (URL del front, secreto, social login) sólo se leen en la PRIMERA importación:
+      # después quedan en el volumen. Para cambiarlos, usar la consola de Keycloak o borrar el volumen.
+      FRONTEND_URL: https://app.${DOMAIN}
+      GOOGLE_LOGIN_ENABLED: ${GOOGLE_LOGIN_ENABLED:-false}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-sin-configurar}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-sin-configurar}
+      GITHUB_LOGIN_ENABLED: ${GITHUB_LOGIN_ENABLED:-false}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-sin-configurar}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-sin-configurar}
+    volumes:
+      # Usuarios, roles y claves de firma del realm: sobreviven a recrear el contenedor.
+      - keycloak-data:/opt/keycloak/data/h2
+
+  # --- Frontend (repo aparte: dds_grupo_1_frontend). Público en https://app.<DOMAIN> vía Caddy. ---
+  # Llama a las APIs por la red interna; el navegador nunca habla directo con los servicios.
+  frontend:
+    build:
+      context: ${FRONTEND_PATH:-../../dds_grupo_1_frontend}
+    image: ${DOCKERHUB_USER}/donatrack-frontend:latest
+    platform: linux/amd64
+    container_name: donatrack-frontend
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      SESSION_SECRET: ${SESSION_SECRET:?Definir SESSION_SECRET en .env}
+      ENABLE_DEMO_TOOLS: ${ENABLE_DEMO_TOOLS:-false}
+      MAPA_POLLING_MS: ${MAPA_POLLING_MS:-10000}
+      DONACIONES_API_URL: http://servicio-donaciones:8080
+      NOTIFICACIONES_API_URL: http://servicio-notificaciones:8081
+      INCENTIVOS_API_URL: http://servicio-incentivos:8082
+      LOGISTICA_API_URL: http://servicio-logistica:8083
+      PUBLIC_BASE_URL: https://app.${DOMAIN}
+      KEYCLOAK_ISSUER: https://auth.${DOMAIN}/realms/donatrack
+      KEYCLOAK_CLIENT_ID: donatrack-frontend
+      KEYCLOAK_REDIRECT_URI: https://app.${DOMAIN}/auth/callback
+      KEYCLOAK_POST_LOGOUT_REDIRECT_URI: https://app.${DOMAIN}/
+      KEYCLOAK_REGISTRATION_CLIENT_ID: donatrack-registration
+      KEYCLOAK_REGISTRATION_CLIENT_SECRET: ${KEYCLOAK_REGISTRATION_CLIENT_SECRET:?Definir KEYCLOAK_REGISTRATION_CLIENT_SECRET en .env}
+      SOCIAL_LOGIN_PROVIDERS: ${SOCIAL_LOGIN_PROVIDERS:-}
+    volumes:
+      # Fotos que suben las entidades al recibir una donación.
+      - frontend-uploads:/app/uploads
+    depends_on:
+      - keycloak
+
+  # --- Servicios ---
+  servicio-donaciones:
+    build:
+      context: .
+      dockerfile: ./servicio-donaciones/Dockerfile
+    image: ${DOCKERHUB_USER}/donatrack-donaciones:latest
+    platform: linux/amd64
+    container_name: api-donaciones
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+    restart: unless-stopped
+    environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/donaciones?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: donaciones
+      SPRING_DATASOURCE_PASSWORD: donaciones
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      SERVICES_NOTIFICACIONES_URL: http://servicio-notificaciones:8081
+      SERVICES_INCENTIVOS_URL: http://servicio-incentivos:8082
+      SERVICES_LOGISTICA_URL: http://servicio-logistica:8083
+      SERVICES_LOGISTICA_MOCK_URL: http://servicio-logistica-mock:8088
+      # Alta de cuentas en Keycloak (registro de entidades) y link del mail de bienvenida.
+      SERVICES_KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_REGISTRATION_CLIENT_ID: donatrack-registration
+      KEYCLOAK_REGISTRATION_CLIENT_SECRET: ${KEYCLOAK_REGISTRATION_CLIENT_SECRET:?Definir KEYCLOAK_REGISTRATION_CLIENT_SECRET en .env}
+      FRONTEND_URL: https://app.${DOMAIN}
+      IMPORTACION_ENVIAR_MAILS: ${IMPORTACION_ENVIAR_MAILS:-true}
+      # Validación de tokens: el emisor es la URL pública de Keycloak; las claves se piden por la red interna.
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://auth.${DOMAIN}/realms/donatrack
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/donatrack/protocol/openid-connect/certs
+      JAVA_TOOL_OPTIONS: -Xmx320m -XX:MaxMetaspaceSize=160m -Xss512k -XX:+UseSerialGC
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      servicio-notificaciones:
+        condition: service_healthy
+      servicio-incentivos:
+        condition: service_healthy
+      servicio-logistica:
+        condition: service_healthy
+      servicio-logistica-mock:
+        condition: service_healthy
+
+  servicio-notificaciones:
+    build:
+      context: .
+      dockerfile: ./servicio-notificaciones/Dockerfile
+    image: ${DOCKERHUB_USER}/donatrack-notificaciones:latest
+    platform: linux/amd64
+    container_name: api-notificaciones
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8081/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+    restart: unless-stopped
+    environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/notificaciones?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: notificaciones
+      SPRING_DATASOURCE_PASSWORD: notificaciones
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_REMITENTE: ${BREVO_REMITENTE:-}
+      BREVO_REMITENTE_NOMBRE: ${BREVO_REMITENTE_NOMBRE:-DonaTrack}
+      # Validación de tokens: el emisor es la URL pública de Keycloak; las claves se piden por la red interna.
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://auth.${DOMAIN}/realms/donatrack
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/donatrack/protocol/openid-connect/certs
+      JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=128m -Xss512k -XX:+UseSerialGC
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  servicio-incentivos:
+    build:
+      context: .
+      dockerfile: ./servicio-incentivos/Dockerfile
+    image: ${DOCKERHUB_USER}/donatrack-incentivos:latest
+    platform: linux/amd64
+    container_name: api-incentivos
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8082/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+    restart: unless-stopped
+    environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/incentivos?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: incentivos
+      SPRING_DATASOURCE_PASSWORD: incentivos
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      APP_BASE_URL: ${PUBLIC_URL}
+      SERVICES_DONACIONES_URL: http://servicio-donaciones:8080
+      # Validación de tokens: el emisor es la URL pública de Keycloak; las claves se piden por la red interna.
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://auth.${DOMAIN}/realms/donatrack
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/donatrack/protocol/openid-connect/certs
+      JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=128m -Xss512k -XX:+UseSerialGC
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  servicio-logistica:
+    build:
+      context: .
+      dockerfile: ./servicio-logistica/Dockerfile
+    image: ${DOCKERHUB_USER}/donatrack-logistica:latest
+    platform: linux/amd64
+    container_name: api-logistica
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8083/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+    restart: unless-stopped
+    environment:
+      # Rate limiting (Entrega 7): 200 solicitudes cada 5 minutos por usuario (o por IP si no hay token).
+      # Para la demo se puede bajar desde .env, por ejemplo RATE_LIMIT_LIMITE=5 y RATE_LIMIT_VENTANA=1m.
+      RATE_LIMIT_LIMITE: ${RATE_LIMIT_LIMITE:-200}
+      RATE_LIMIT_VENTANA: ${RATE_LIMIT_VENTANA:-5m}
+      SPRING_DATA_MONGODB_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/logistica?authSource=admin&maxPoolSize=5
+      LOGISTICA_CALLBACK_URL: ${PUBLIC_URL}/api/logistica/rutas
+      # Validación de tokens: el emisor es la URL pública de Keycloak; las claves se piden por la red interna.
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://auth.${DOMAIN}/realms/donatrack
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/donatrack/protocol/openid-connect/certs
+      JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=128m -Xss512k -XX:+UseSerialGC
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  servicio-logistica-mock:
+    build:
+      context: .
+      dockerfile: ./servicio-logistica-mock/Dockerfile
+    image: ${DOCKERHUB_USER}/donatrack-logistica-mock:latest
+    platform: linux/amd64
+    container_name: api-logistica-mock
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8088/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: -Xmx64m -XX:MaxMetaspaceSize=96m -Xss512k -XX:+UseSerialGC
+
+  autoheal:
+    image: willfarrell/autoheal:latest
+    container_name: logistica-autoheal
+    restart: unless-stopped
+    mem_limit: 32m
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: all
+      AUTOHEAL_INTERVAL: 10
+      AUTOHEAL_START_PERIOD: 120
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  mysql-data:
+  mongo-data:
+  keycloak-data:
+  frontend-uploads:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,35 @@
+global:
+  scrape_interval: 15s
+
+# Un job por servicio: el label "job" identifica a cada uno en el panel "Servicios arriba" (up{job=...}).
+# Los hosts son los nombres de servicio del compose (red interna de Docker), no localhost.
+scrape_configs:
+  - job_name: servicio-donaciones
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["servicio-donaciones:8080"]
+
+  - job_name: servicio-notificaciones
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["servicio-notificaciones:8081"]
+
+  - job_name: servicio-incentivos
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["servicio-incentivos:8082"]
+
+  - job_name: servicio-logistica
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["servicio-logistica:8083"]
+
+  - job_name: servicio-logistica-mock
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["servicio-logistica-mock:8088"]
+
+  - job_name: rabbitmq
+    metrics_path: /metrics/per-object   # /metrics a secas trae solo agregados, sin detalle por cola
+    static_configs:
+      - targets: ["rabbitmq:15692"]
